@@ -29,7 +29,7 @@ module NextSteps
         end
 
         def eligible? user, now: Time.zone.now
-          users(now: now).where(id: user.id).exists?
+          users(now: now).exists?(id: user.id)
         end
 
         def max_inactive_days
