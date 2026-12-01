@@ -164,6 +164,25 @@ describe Api::V1::Outings::UsersController do
         it { expect(result['user']['role']).to eq('participant') }
       end
 
+      # The factory creates a pending membership: these ones are accepted, as a member already registered.
+      context 'change role to organizer for ambassador already accepted' do
+        let(:user) { create(:public_user, targeting_profile: 'ambassador') }
+        let!(:join_request) { create(:join_request, user: user, joinable: outing, status: :accepted, role: :participant) }
+        before { post :create, params: { outing_id: outing.to_param, token: user.token, role: :organizer } }
+
+        it { expect(result['user']['role']).to eq('organizer') }
+        it { expect(join_request.reload.role).to eq('organizer') }
+      end
+
+      context 'change role from organizer to participant for ambassador already accepted' do
+        let(:user) { create(:public_user, targeting_profile: 'ambassador') }
+        let!(:join_request) { create(:join_request, user: user, joinable: outing, status: :accepted, role: :organizer) }
+        before { post :create, params: { outing_id: outing.to_param, token: user.token, role: :participant } }
+
+        it { expect(result['user']['role']).to eq('participant') }
+        it { expect(join_request.reload.role).to eq('participant') }
+      end
+
       context 'change role to participant for ambassador who cancelled its participation' do
         let(:user) { create(:public_user, targeting_profile: 'ambassador') }
         let!(:join_request) { create(:join_request, user: user, joinable: outing, status: :cancelled, role: :organizer) }
