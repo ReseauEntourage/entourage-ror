@@ -135,7 +135,7 @@ module NextSteps
         codes -= ['popular'] if GROUP_KINDS.include?(item.kind)
         codes -= ['near_you'] if item.online? || GROUP_KINDS.include?(item.kind)
 
-        reasons.phrases(codes: codes, target: item.target, need_title: item.need_title).map { |phrase| phrase[:text] }.join(' ')
+        reasons.phrases(codes: codes, target: item.target, need_title: item.need_title).pluck(:text).join(' ')
       end
     end
   end
