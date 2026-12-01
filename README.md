@@ -46,7 +46,7 @@ The routes reserved to the Entourage AI assistant (`/api/v1/assistant/*`, see `a
 | Variable | Content |
 |---|---|
 | `ASSISTANT_API_KEY` | the secret shared with the assistant, which holds the same value in its `LOCAL_API_KEY`. Compared in constant time and checked before any account is read. **When it is empty or unset, every request to the group is refused** (401 `INVALID_API_KEY`) |
-| `ASSISTANT_THROTTLE_LIMIT` | optional: requests per 5 minutes and per IP for these routes (Rack::Attack, production only). Defaults to `3000` |
+| `ASSISTANT_THROTTLE_LIMIT` | optional: requests per 5 minutes and per IP for these routes (Rack::Attack, production only). Defaults to `3000` when unset; do not set it to an empty string |
 
 ⚠️ **Set `ASSISTANT_API_KEY` in every environment the assistant calls**, with a different value per environment, before the assistant is deployed:
 
