@@ -258,6 +258,29 @@ RSpec.describe NextSteps::Current do
     end
   end
 
+  describe 'ignore a recurring event' do
+    before { welcome_journey_over! }
+
+    it 'leaves out every date of the series, in the hero and in the others' do
+      first = create(:outing, recurrency_identifier: 'serie-a', metadata: { starts_at: 3.days.from_now }, **nearby)
+      later = create(:outing, recurrency_identifier: 'serie-a', metadata: { starts_at: 10.days.from_now }, **nearby)
+      group = create(:neighborhood, **nearby)
+      hero = current.call
+      expect(hero).to have_attributes(kind: 'outing', target_id: first.id)
+
+      replacement = current.ignore!(hero)
+
+      expect(replacement).to have_attributes(kind: 'neighborhood', target_id: group.id)
+      expect(current.others.map { |choice| choice.candidate.key }).not_to include(['outing', 'Outing', later.id])
+
+      # the group ignored too, events come first again: the next date stays out
+      # of the hero (right after the first ignore, the variety rule alone kept it out)
+      third = current.ignore!(replacement)
+
+      expect([third&.kind, third&.target_id]).not_to eq(['outing', later.id])
+    end
+  end
+
   describe 'realisation (5.3, 5.4)' do
     before { welcome_journey_over! }
 

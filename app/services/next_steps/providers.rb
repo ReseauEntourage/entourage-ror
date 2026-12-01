@@ -98,8 +98,9 @@ module NextSteps
       # women-only event for a man
       outings = outings.where("COALESCE(entourages.metadata->>'reserved_female', 'false') <> 'true'") if user.male?
 
-      # the other dates of the series of the current hero are not shown among
-      # the others (NULL-safe: most events belong to no series)
+      # the other dates of a series ignored less than 30 days ago are not shown,
+      # nor, among the others, those of the series of the current hero
+      # (NULL-safe: most events belong to no series)
       series = exclusions.excluded_series_identifiers
       outings = outings.where('entourages.recurrency_identifier IS NULL OR entourages.recurrency_identifier NOT IN (?)', series) if series.any?
       outings

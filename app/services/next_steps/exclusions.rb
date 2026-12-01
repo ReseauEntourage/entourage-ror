@@ -37,14 +37,18 @@ module NextSteps
       engine_keys.any? { |key| key[0] == kind }
     end
 
-    # Among the others, the series (recurring event) of the active hero: only
-    # one date of a series is shown at a time. Empty for the hero itself, whose
-    # 30-day exclusions stay per date (design.md, decision 5).
+    # Series (recurring events) whose other dates are left out:
+    # - ignored less than 30 days ago, for the hero and the others: ignoring a
+    #   date means ignoring the event, not only that date;
+    # - among the others, also the series of the active hero: only one date of a
+    #   series is shown at a time.
+    # A date merely proposed stays excluded per date (design.md, decision 5).
     def excluded_series_identifiers
-      return [] unless placement == :others
-
       @excluded_series_identifiers ||= begin
-        event_ids = NextStep.where(user_id: user.id, status: 'active', kind: 'outing').pluck(:target_id)
+        outings = NextStep.where(user_id: user.id, kind: 'outing')
+        ignored = outings.where('ignored_at > ?', since)
+        steps = placement == :others ? outings.where(status: 'active').or(ignored) : ignored
+        event_ids = steps.pluck(:target_id)
 
         event_ids.empty? ? [] : Outing.unscoped.where(id: event_ids).where.not(recurrency_identifier: [nil, '']).distinct.pluck(:recurrency_identifier)
       end
