@@ -1,6 +1,8 @@
 require 'rails_helper'
 
 RSpec.describe NextSteps::Current do
+  include ActiveSupport::Testing::TimeHelpers
+
   let(:user) { create(:public_user, travel_distance: 10) }
   let(:nearby) { { latitude: 48.86, longitude: 2.3522 } }
 
@@ -25,6 +27,11 @@ RSpec.describe NextSteps::Current do
   end
 
   describe 'a single hero' do
+    # Fixed dates (the 1st and the 8th of November, in Paris): the whole example,
+    # setup included, runs on the 1st. Otherwise the welcome journey, ended
+    # relatively to the real today, would no longer be over on the 1st.
+    around { |example| travel_to(Time.zone.parse('2026-11-01 10:00 Europe/Paris')) { example.run } }
+
     before { welcome_journey_over! }
 
     let!(:group) { create(:neighborhood, **nearby) }
