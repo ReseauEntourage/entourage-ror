@@ -348,8 +348,10 @@ module Admin
       permitted
     end
 
+    # Every category of the form: EmailPreferencesService.update unsubscribes
+    # from any category missing from the params (an unticked box is not sent).
     def email_preferences_params
-      params.permit(email_preferences: [:default, :newsletter, :unread_reminder])[:email_preferences] || {}
+      params.permit(email_preferences: EmailPreferencesService.categories)[:email_preferences] || {}
     end
 
     def block_params
