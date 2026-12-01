@@ -195,6 +195,24 @@ class MemberMailer < MailjetMailer
                   }
   end
 
+  # The weekly suggestion digest (EN-9874, design.md decision 5). The
+  # variables come from NextSteps::Notifications::Content, computed once by
+  # NextStepNotificationJob. Passed as a list, so that mailjet_email adds no
+  # login link and no user id; the hero link is marked auth=false, so that
+  # mailjet_email adds no login token to it: no link of the digest signs in.
+  # @param notification [NextStepNotification] the reserved email row
+  # @param variables [Hash] NextSteps::Notifications::Content#variables
+  def next_step_digest notification, variables
+    variables = variables.merge(hero_url: without_login_token(variables[:hero_url]))
+
+    mailjet_email to: notification.user,
+                  template_id: 14519704,
+                  campaign_name: 'next_step_digest',
+                  unsubscribe_category: :next_step_digest,
+                  payload: { next_step_notification_id: notification.id },
+                  variables: [:first_name, variables]
+  end
+
   def poi_report(poi, user, message)
     if ENV.key? 'POI_REPORT_EMAIL'
       @poi = poi
@@ -259,5 +277,22 @@ class MemberMailer < MailjetMailer
 
       mail to: recipient, subject: 'Import de POI'
     end
+  end
+
+  private
+
+  # mailjet_email adds a login token to the webapp URLs of the top-level
+  # variables (WEBSITE_URL/app…), unless they carry auth=false, which it then
+  # removes: the URL is sent bare.
+  def without_login_token url
+    return url unless url.is_a?(String)
+    return url unless url.match?(%r{^#{Regexp.escape(ENV['WEBSITE_URL'].to_s)}/(app|deeplink|entourages)([/?]|$)}) ||
+                      url.match?(%r{^#{Regexp.escape(ENV['WEBSITE_APP_URL'].to_s)}/actions([/?]|$)})
+
+    uri = URI(url)
+    params = CGI.parse(uri.query || '')
+    params['auth'] = ['false']
+    uri.query = URI.encode_www_form(params)
+    uri.to_s
   end
 end
