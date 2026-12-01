@@ -25,9 +25,32 @@ module NextSteps
       end
     end
 
+    attr_reader :variant, :locale
+
+    # Also used by the weekly sends (NextSteps::Notifications), in the locale
+    # of #with_locale.
+    # @return [String, nil] "800 m", "3 km"; nil without both places
+    def distance_label target
+      return unless target.respond_to?(:latitude) && target.latitude.present? && user.latitude.present?
+
+      km = Geocoder::Calculations.distance_between([user.latitude, user.longitude], [target.latitude, target.longitude], units: :km)
+      return I18n.t('next_steps.distance.meters', count: [(km * 1000 / 100.0).round * 100, 100].max) if km < 1
+
+      I18n.t('next_steps.distance.kilometers', count: km.round)
+    end
+
+    # @return [String] "samedi 6 décembre"
+    def date_label starts_at
+      I18n.l(starts_at.in_time_zone(TIME_ZONE).to_date, format: '%A %-d %B')
+    end
+
+    def with_locale(&block)
+      I18n.with_locale(locale, &block)
+    end
+
     private
 
-    attr_reader :user, :variant, :locale
+    attr_reader :user
 
     # nil when the sentence cannot be written
     def values_for code, target, need_title
@@ -41,15 +64,6 @@ module NextSteps
       when 'national_group' then { interest: group_interest_label(target) }
       else {}
       end
-    end
-
-    def distance_label target
-      return unless target.respond_to?(:latitude) && target.latitude.present? && user.latitude.present?
-
-      km = Geocoder::Calculations.distance_between([user.latitude, user.longitude], [target.latitude, target.longitude], units: :km)
-      return I18n.t('next_steps.distance.meters', count: [(km * 1000 / 100.0).round * 100, 100].max) if km < 1
-
-      I18n.t('next_steps.distance.kilometers', count: km.round)
     end
 
     def shared_interest_labels target
@@ -67,10 +81,6 @@ module NextSteps
 
     def interest_label interest
       I18n.t("tags.interests.#{interest}", default: interest.to_s)
-    end
-
-    def date_label starts_at
-      I18n.l(starts_at.in_time_zone(TIME_ZONE).to_date, format: '%A %-d %B')
     end
 
     def poi_category poi
