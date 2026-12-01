@@ -111,6 +111,22 @@ describe Api::V1::Assistant::OutingPublicationsController, type: :controller do
       end
     end
 
+    # Known limit, not fixed here. The confirmation mail is queued in an after_commit of Outing: it runs
+    # once the outing is saved, so an error there (queue unavailable) leaves a created outing and a 500.
+    # The app has the same behavior today (Api::V1::OutingsController#create). For the assistant it means
+    # a failed action, so a new preview could publish the outing twice. Remove the `pending` when fixed.
+    it 'answers that the outing is published when only the confirmation mail could not be queued' do
+      pending 'known limit: an error after the commit of the outing fails the action (same as the app)'
+      allow(GroupMailer).to receive(:event_created_confirmation).and_raise(Redis::CannotConnectError)
+
+      expect { publish }.to change { Outing.count }.by(1)
+
+      outing = Outing.find_by!(title: 'Balade au parc')
+      expect([response.status, body['id']]).to eq([201, outing.uuid_v2])
+      expect(AssistantAction.last).to be_succeeded
+      expect(AssistantAction.last.subject).to eq(outing)
+    end
+
     it 'does not accept the fields that the app does not let a member set (status, user)' do
       publish(valid_params.merge(status: 'closed', user_id: create(:public_user).id))
 

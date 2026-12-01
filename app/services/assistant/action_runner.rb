@@ -102,7 +102,9 @@ module Assistant
     end
 
     # Holds the advisory lock of the row while the block runs. The lock and its release use the same
-    # connection (a lock belongs to a database session).
+    # connection (a lock belongs to a database session). This needs a direct connection to Postgres, as
+    # in production today: behind a pooler in transaction mode (PgBouncer) the statements could reach
+    # different sessions, and the locks would have to be replaced.
     def with_advisory_lock action
       AssistantAction.connection_pool.with_connection do |connection|
         connection.select_value("SELECT pg_advisory_lock(#{advisory_key(action)})")
@@ -129,6 +131,8 @@ module Assistant
 
     # Ends a row that is still `processing`, and only that one: a row that expired meanwhile stays
     # `failed`, the action is not recorded as done after the person was told it expired.
+    # Known limit: if this update itself fails after the action ran (database error), the row stays
+    # `processing` and is expired after PROCESSING_TTL, although the action was done.
     def finish action, status, result, subject = nil
       AssistantAction.where(id: action.id, status: AssistantAction::PROCESSING).update_all(
         status: status, result: result, subject_type: subject&.class&.base_class&.name, subject_id: subject&.id, updated_at: Time.current
