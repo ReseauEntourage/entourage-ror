@@ -24,14 +24,23 @@ RSpec.describe NextSteps::Purge do
 
       expect(NextStep.all).to contain_exactly(recent)
       expect(NextStepInteraction.all).to contain_exactly(recent_interaction)
-      expect(result).to eq(next_step_interactions: 2, next_steps: 1)
+      expect(result).to eq(next_step_interactions: 2, next_steps: 1, next_step_notifications: 0)
+    end
+
+    # 9.1: the weekly sends follow the same retention
+    it 'deletes the weekly sends older than 6 months, and keeps the recent ones' do
+      create(:next_step_notification, user: user, week_start: 7.months.ago.to_date, created_at: 7.months.ago)
+      recent = create(:next_step_notification, user: user, week_start: 5.months.ago.to_date, created_at: 5.months.ago)
+
+      expect(described_class.expired).to include(next_step_notifications: 1)
+      expect(NextStepNotification.all).to contain_exactly(recent)
     end
 
     it 'deletes in several batches' do
       stub_const('NextSteps::Purge::BATCH_SIZE', 2)
       5.times { step_created_at(7.months.ago) }
 
-      expect(described_class.expired).to eq(next_step_interactions: 0, next_steps: 5)
+      expect(described_class.expired).to eq(next_step_interactions: 0, next_steps: 5, next_step_notifications: 0)
       expect(NextStep.count).to eq(0)
     end
 
@@ -71,12 +80,15 @@ RSpec.describe NextSteps::Purge do
       theirs = step_created_at(1.day.ago, user: other)
       interaction_created_at(1.day.ago, next_step: mine)
       their_interaction = interaction_created_at(1.day.ago, next_step: theirs)
+      create(:next_step_notification, user: user, next_step: mine)
+      their_notification = create(:next_step_notification, user: other, next_step: theirs)
 
       result = described_class.for_user(user.id)
 
-      expect(result).to eq(next_step_interactions: 1, next_steps: 1)
+      expect(result).to eq(next_step_interactions: 1, next_steps: 1, next_step_notifications: 1)
       expect(NextStep.all).to contain_exactly(theirs)
       expect(NextStepInteraction.all).to contain_exactly(their_interaction)
+      expect(NextStepNotification.all).to contain_exactly(their_notification)
     end
   end
 end
