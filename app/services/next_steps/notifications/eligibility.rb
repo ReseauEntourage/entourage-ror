@@ -15,8 +15,9 @@ module NextSteps
       MAX_INACTIVE_DAYS_CAP = 180
 
       class << self
+        # @param max_inactive_days [Integer] the current tier by default
         # @return [ActiveRecord::Relation<User>]
-        def users now: Time.zone.now
+        def users now: Time.zone.now, max_inactive_days: self.max_inactive_days
           scope = User
             .validated
             .where(deleted: false)
