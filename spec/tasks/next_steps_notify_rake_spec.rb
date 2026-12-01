@@ -1,0 +1,108 @@
+require 'rails_helper'
+require 'rake'
+
+# Decision 1 (7.2): an hourly task, active on Monday at 9, Paris time
+describe 'next_steps:notify' do
+  include ActiveSupport::Testing::TimeHelpers
+
+  before(:all) do
+    Rake.application.rake_require('tasks/next_steps', [Rails.root.join('lib').to_s])
+    Rake::Task.define_task(:environment)
+  end
+
+  let(:task) { Rake::Task['next_steps:notify'] }
+  let(:paris) { Time.find_zone('Europe/Paris') }
+  let(:winter_monday) { paris.parse('2026-11-30 09:00') }
+  let(:summer_monday) { paris.parse('2026-06-01 09:00') }
+  let!(:user) { create(:public_user, last_sign_in_at: winter_monday - 10.days) }
+  let(:enqueued) { [] }
+
+  around do |example|
+    with_env('NEXT_STEPS_NOTIFICATIONS_ENABLED' => 'true', 'NEXT_STEPS_NOTIFICATIONS_MAX_INACTIVE_DAYS' => nil,
+             'NEXT_STEPS_NOTIFICATIONS_ONLY_USER_IDS' => nil, 'DRY_RUN' => nil) { example.run }
+  end
+
+  before do
+    task.reenable
+    $redis.del('next_steps:notify:2026-11-30', 'next_steps:notify:2026-06-01')
+    allow(NextStepNotificationJob).to receive(:perform_async) { |user_id, week_start| enqueued << [user_id, week_start] }
+  end
+
+  after { $redis.del('next_steps:notify:2026-11-30', 'next_steps:notify:2026-06-01') }
+
+  def run_at time
+    travel_to(time) { expect { task.invoke }.to output.to_stdout }
+    task.reenable
+  end
+
+  it 'enqueues nothing while the flag is off' do
+    with_env('NEXT_STEPS_NOTIFICATIONS_ENABLED' => nil) { run_at(winter_monday) }
+
+    expect(enqueued).to be_empty
+  end
+
+  it 'enqueues nothing on another day, nor on Monday before 9 or from 10' do
+    run_at(winter_monday + 1.day)
+    run_at(winter_monday - 1.minute)
+    run_at(winter_monday + 1.hour)
+
+    expect(enqueued).to be_empty
+  end
+
+  it 'enqueues the eligible users on Monday from 9:00 to 9:59, Paris time, in winter' do
+    run_at(winter_monday + 59.minutes)
+
+    expect(enqueued).to eq([[user.id, '2026-11-30']])
+  end
+
+  it 'enqueues them at 9 Paris time in summer too' do
+    user.update_column(:last_sign_in_at, summer_monday - 10.days)
+
+    run_at(summer_monday - 1.minute)
+    expect(enqueued).to be_empty
+
+    run_at(summer_monday)
+    expect(enqueued).to eq([[user.id, '2026-06-01']])
+  end
+
+  it 'enqueues no one twice when run twice the same Monday' do
+    run_at(winter_monday)
+    run_at(winter_monday + 10.minutes)
+
+    expect(enqueued).to eq([[user.id, '2026-11-30']])
+  end
+
+  it 'leaves out the users who already have a row this week, and the users who are not eligible' do
+    other = create(:public_user, last_sign_in_at: winter_monday - 10.days)
+    create(:next_step_notification, user: other, channel: 'push', week_start: Date.new(2026, 11, 30))
+    create(:public_user, last_sign_in_at: winter_monday - 40.days)
+
+    run_at(winter_monday)
+
+    expect(enqueued).to eq([[user.id, '2026-11-30']])
+  end
+
+  describe 'DRY_RUN' do
+    it 'enqueues nothing, runs no engine, and prints aggregates only, whatever the hour and the flag' do
+      create(:user_application, user: user, device_family: UserApplication::ANDROID)
+      expect(NextSteps::Current).not_to receive(:new)
+
+      output = with_env('DRY_RUN' => 'true', 'NEXT_STEPS_NOTIFICATIONS_ENABLED' => nil) do
+        travel_to(winter_monday + 1.day) do
+          capture = StringIO.new
+          $stdout = capture
+          task.invoke
+          capture.string
+        ensure
+          $stdout = STDOUT
+        end
+      end
+
+      expect(enqueued).to be_empty
+      expect(NextStep.count).to eq(0)
+      expect(output).to include('DRY_RUN eligible=1 max_inactive_days=30 by_tier.30_days=1 by_tier.90_days=1 by_tier.180_days=1 with_email=1 with_device=1 unsubscribed_from_digest=0 digest_stopped=0')
+      expect(output).not_to include(user.id.to_s + ' ')
+      expect(output).not_to include(user.email)
+    end
+  end
+end
