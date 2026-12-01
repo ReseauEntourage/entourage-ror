@@ -30,6 +30,11 @@ module OutingsServices
     # Joins the outing. Returns the membership, saved when `membership.errors` is empty.
     # Joining again an outing already joined changes nothing and notifies nobody.
     def join distance: nil, role: nil
+      # Already a member: leave it as it is. Rewriting it would demote the organizer of the outing
+      # to participant when he registers to his own outing.
+      existing = JoinRequest.accepted.where(joinable: outing, user: user).first
+      return existing if existing
+
       membership = build_membership(distance: distance, role: role)
       membership.save
       membership

@@ -19,10 +19,11 @@ describe OutingsServices::Participation do
     end
 
     it 'registers an ambassador as organizer only when asked' do
-      ambassador = create(:public_user, targeting_profile: :ambassador)
+      asking = create(:public_user, targeting_profile: :ambassador)
+      not_asking = create(:public_user, targeting_profile: :ambassador)
 
-      expect(described_class.new(outing: outing, user: ambassador).join(role: 'organizer').role).to eq('organizer')
-      expect(described_class.new(outing: outing, user: ambassador).join.role).to eq('participant')
+      expect(described_class.new(outing: outing, user: asking).join(role: 'organizer').role).to eq('organizer')
+      expect(described_class.new(outing: outing, user: not_asking).join.role).to eq('participant')
     end
 
     it 'never makes a regular user an organizer' do
@@ -42,6 +43,20 @@ describe OutingsServices::Participation do
 
       expect(GroupMailer).not_to receive(:event_joined_confirmation)
       expect { service.join }.not_to change { JoinRequest.count }
+    end
+
+    it 'keeps the role of the organizer who registers to his own outing' do
+      membership = described_class.new(outing: outing, user: organizer).join
+
+      expect(membership.errors).to be_empty
+      expect(membership.reload).to have_attributes(status: 'accepted', role: 'organizer')
+    end
+
+    it 'keeps the role of an ambassador organizer who registers again without asking for the role' do
+      ambassador = create(:public_user, targeting_profile: :ambassador)
+      described_class.new(outing: outing, user: ambassador).join(role: 'organizer')
+
+      expect(described_class.new(outing: outing, user: ambassador).join.reload.role).to eq('organizer')
     end
   end
 
