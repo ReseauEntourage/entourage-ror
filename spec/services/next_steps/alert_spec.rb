@@ -30,4 +30,34 @@ RSpec.describe NextSteps::Alert do
     expect(described_class.call.first).to start_with('engagement segments were last computed at')
     expect(Sentry).to have_received(:capture_message).once
   end
+
+  # 9.2: a skipped 9 o'clock run
+  describe 'weekly sends' do
+    let(:tuesday) { Time.zone.parse('2026-12-01 08:00 Europe/Paris') }
+
+    before do
+      create(:outing, online: true, title: 'Papotage solidaire', metadata: { starts_at: tuesday + 3.days })
+      create(:user_segment, segment_computed_at: tuesday - 1.day)
+    end
+
+    it 'warns when the sends are on and Monday ended without any send' do
+      with_env('NEXT_STEPS_NOTIFICATIONS_ENABLED' => 'true') do
+        expect(described_class.call(now: tuesday)).to eq(['no weekly suggestion was sent on Monday 2026-11-30'])
+      end
+    end
+
+    it 'says nothing once something was sent that Monday, while Monday is not over, or while the sends are off' do
+      with_env('NEXT_STEPS_NOTIFICATIONS_ENABLED' => 'true') do
+        expect(described_class.call(now: tuesday - 1.day)).to be_empty
+
+        create(:next_step_notification, channel: 'planning', week_start: Date.new(2026, 11, 30))
+        expect(described_class.call(now: tuesday)).to be_empty
+      end
+
+      NextStepNotification.delete_all
+      with_env('NEXT_STEPS_NOTIFICATIONS_ENABLED' => nil) do
+        expect(described_class.call(now: tuesday)).to be_empty
+      end
+    end
+  end
 end
