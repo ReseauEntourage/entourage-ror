@@ -93,6 +93,7 @@ class User < ApplicationRecord
   has_one :user_stat, dependent: :delete
   has_many :next_steps
   has_many :next_step_interactions
+  has_many :next_step_notifications
   has_many :recommandations, -> { UserRecommandation.active }, through: :user_recommandations
   has_many :user_smalltalks
 
