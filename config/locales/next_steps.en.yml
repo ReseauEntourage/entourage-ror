@@ -54,3 +54,77 @@ en:
       meters: "%{count} m"
       kilometers: "%{count} km"
     interests_separator: " and "
+    # Weekly sends (EN-9874, EN-9875): English version of next_steps.fr.yml, the reference.
+    notifications:
+      push:
+        event:
+          title: "An event near you"
+          body: "%{title}, %{date}"
+        online_event:
+          title: "An online get-together"
+          body: "%{title}, %{date}, from home"
+        action:
+          title: "A request for help near you"
+          body: "%{title}, %{distance} away"
+          body_without_distance: "%{title}"
+        local_group:
+          title: "Chat with your neighbours"
+          body: "%{name}"
+        joined_national_group:
+          title: "Chat in your group"
+          body: "%{name}"
+        national_group:
+          title: "A group you might like"
+          body: "%{name}"
+        content_path:
+          title: "To understand better"
+          body: "3 short reads on how to help"
+        poi:
+          title: "A solidarity place near you"
+          body: "%{name}, %{distance} away"
+          body_without_distance: "%{name}"
+        smalltalk:
+          title: "Chat in a small group"
+          body: "Bonnes ondes puts you in touch with a few people to chat."
+        post_message:
+          title: "Say hello to your group"
+          body: "%{name}: a short message is enough to get to know each other."
+        become_ambassador:
+          title: "Become a volunteer"
+          body: "The Entourage volunteers webinar explains how to get involved."
+      date_time: "%{date} at %{time}"
+      time: "%{hour}:00"
+      time_with_minutes: "%{hour}:%{minutes}"
+      email:
+        section_title:
+          default: "Our suggestion for you this week"
+          gentle: "An idea for this week"
+        others_title:
+          default: "Other ideas for you"
+          gentle: "If you'd rather do something else"
+        type_labels:
+          outing: "Event"
+          action: "Help"
+          neighborhood: "Group"
+          post_message: "Group"
+          content_path: "Reading"
+          poi: "Solidarity place"
+          smalltalk: "Bonnes ondes"
+          become_ambassador: "Volunteering"
+        titles:
+          content_path: "3 short reads on how to help"
+          smalltalk: "Bonnes ondes"
+          become_ambassador: "Become a volunteer"
+        cta:
+          outing: "See the event"
+          action: "See the request"
+          neighborhood: "See the group"
+          post_message: "Write in the group"
+          content_path: "Read"
+          poi: "See the solidarity map"
+          smalltalk: "Discover Bonnes ondes"
+          become_ambassador: "Sign up for the webinar"
+        online: "online"
+        national_group: "National group"
+        distance: "%{distance} away"
+        meta_separator: " · "
