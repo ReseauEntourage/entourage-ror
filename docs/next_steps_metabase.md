@@ -99,3 +99,41 @@ SELECT
   )) AS second_gesture_within_30_days
 FROM one_engagement_day;
 ```
+
+## 5. Envois hebdomadaires : envoyés, ouverts, réalisés à 7 jours, par canal et par segment
+
+Envois du digest email et du push (EN-9874, EN-9875, change OpenSpec `notify-next-step-suggestions`), lus dans `next_step_notifications` : une ligne par canal, par personne et par semaine (`week_start` : le lundi). Le segment est le segment effectif au moment de l'envoi : un utilisateur absent depuis plus de 30 jours est compté en « Silencieux / Dormant » ou « Silencieux / À activer » (`segment_source` `assumed_returning` ou `assumed_new`). L'ouverture n'existe que pour l'email (webhook Mailjet), et le clic n'est pas mesuré : les liens vont directement à la suggestion pour que le téléphone ouvre l'app. Même fenêtre de 6 mois que les prochains pas. Pas de groupe témoin : l'effet se lit avant et après le lancement, sans preuve causale.
+
+```sql
+SELECT
+  notifications.week_start,
+  notifications.channel,
+  COALESCE(notifications.segment || COALESCE(' / ' || notifications.sub_segment, ''), 'aucun') AS segment,
+  COUNT(*) AS sent,
+  COUNT(*) FILTER (WHERE notifications.opened_at IS NOT NULL) AS opened,
+  ROUND(100.0 * COUNT(*) FILTER (WHERE notifications.opened_at IS NOT NULL) / NULLIF(COUNT(*), 0), 1) AS opened_percent,
+  COUNT(*) FILTER (WHERE next_steps.status = 'realised' AND next_steps.realised_at <= notifications.sent_at + INTERVAL '7 days') AS realised_within_7_days,
+  ROUND(100.0 * COUNT(*) FILTER (WHERE next_steps.status = 'realised' AND next_steps.realised_at <= notifications.sent_at + INTERVAL '7 days') / NULLIF(COUNT(*), 0), 1) AS realised_percent
+FROM next_step_notifications notifications
+LEFT JOIN next_steps ON next_steps.id = notifications.next_step_id
+WHERE notifications.channel IN ('email', 'push')
+  AND notifications.sent_at IS NOT NULL
+GROUP BY 1, 2, 3
+ORDER BY 1 DESC, 2, 3;
+```
+
+## 6. Plannings envoyés en repli, et envois en échec
+
+Le digest remplace le planning hebdo ; une personne éligible qui ne reçoit pas le digest (aucune suggestion, désinscrite du digest, digest arrêté faute d'ouverture) reçoit le planning, enregistré avec le canal `planning`. Les échecs gardent `failed_at` et l'erreur (envoyés aussi à Sentry).
+
+```sql
+SELECT
+  week_start,
+  COUNT(*) FILTER (WHERE channel = 'planning' AND sent_at IS NOT NULL) AS plannings_sent,
+  COUNT(*) FILTER (WHERE channel = 'email' AND sent_at IS NOT NULL) AS digests_sent,
+  COUNT(*) FILTER (WHERE channel = 'push' AND sent_at IS NOT NULL) AS pushes_sent,
+  COUNT(*) FILTER (WHERE sent_at IS NULL AND failed_at IS NOT NULL) AS failed
+FROM next_step_notifications
+GROUP BY week_start
+ORDER BY week_start DESC;
+```
