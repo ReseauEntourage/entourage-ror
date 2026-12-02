@@ -18,17 +18,14 @@ describe 'next_steps:notify' do
   let(:enqueued) { [] }
 
   around do |example|
-    with_env('NEXT_STEPS_NOTIFICATIONS_ENABLED' => 'true', 'NEXT_STEPS_NOTIFICATIONS_MAX_INACTIVE_DAYS' => nil,
+    with_env('NEXT_STEPS_NOTIFICATIONS_ENABLED' => 'true',
              'NEXT_STEPS_NOTIFICATIONS_ONLY_USER_IDS' => nil, 'DRY_RUN' => nil) { example.run }
   end
 
   before do
     task.reenable
-    $redis.del('next_steps:notify:2026-11-30', 'next_steps:notify:2026-06-01')
     allow(NextStepNotificationJob).to receive(:perform_async) { |user_id, week_start| enqueued << [user_id, week_start] }
   end
-
-  after { $redis.del('next_steps:notify:2026-11-30', 'next_steps:notify:2026-06-01') }
 
   def run_at time
     travel_to(time) { expect { task.invoke }.to output.to_stdout }
@@ -65,17 +62,27 @@ describe 'next_steps:notify' do
     expect(enqueued).to eq([[user.id, '2026-06-01']])
   end
 
-  it 'enqueues no one twice when run twice the same Monday' do
+  it 'may enqueue a user again when run twice the same Monday, but sends nothing twice' do
     run_at(winter_monday)
     run_at(winter_monday + 10.minutes)
 
-    expect(enqueued).to eq([[user.id, '2026-11-30']])
+    # no lock: the user has no row yet at the second run. The job is idempotent
+    # (unique row per user, channel and week), see next_step_notification_job_spec
+    expect(enqueued).to eq([[user.id, '2026-11-30'], [user.id, '2026-11-30']])
+  end
+
+  it 'enqueues a Dormant user of 170 days from the first Monday' do
+    dormant = create(:public_user, last_sign_in_at: winter_monday - 170.days)
+
+    run_at(winter_monday)
+
+    expect(enqueued).to include([dormant.id, '2026-11-30'])
   end
 
   it 'leaves out the users who already have a row this week, and the users who are not eligible' do
     other = create(:public_user, last_sign_in_at: winter_monday - 10.days)
     create(:next_step_notification, user: other, channel: 'push', week_start: Date.new(2026, 11, 30))
-    create(:public_user, last_sign_in_at: winter_monday - 40.days)
+    create(:public_user, last_sign_in_at: winter_monday - 200.days)
 
     run_at(winter_monday)
 
@@ -100,7 +107,7 @@ describe 'next_steps:notify' do
 
       expect(enqueued).to be_empty
       expect(NextStep.count).to eq(0)
-      expect(output).to include('DRY_RUN eligible=1 max_inactive_days=30 by_tier.30_days=1 by_tier.90_days=1 by_tier.180_days=1 with_email=1 with_device=1 unsubscribed_from_digest=0 digest_stopped=0')
+      expect(output).to include('DRY_RUN eligible=1 with_email=1 with_device=1 unsubscribed_from_digest=0 digest_stopped=0')
       expect(output).not_to include(user.id.to_s + ' ')
       expect(output).not_to include(user.email)
     end

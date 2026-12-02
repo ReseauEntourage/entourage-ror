@@ -26,7 +26,7 @@ RSpec.describe NextSteps::Notifications::EmailSunset do
     expect(described_class.stopped?(user)).to be false
   end
 
-  it 'keeps sending while fewer than 4 digests were sent' do
+  it 'sends the next digest after 3 digests without an opening (fewer than 4 sent)' do
     mondays.first(3).each { |monday| create(:next_step_notification, user: user, week_start: monday.to_date, sent_at: monday) }
 
     expect(described_class.stopped?(user)).to be false
