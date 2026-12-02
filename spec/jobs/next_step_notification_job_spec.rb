@@ -10,7 +10,7 @@ describe NextStepNotificationJob do
   let!(:group) { create(:neighborhood, name: 'Voisins du 1er', latitude: 48.86, longitude: 2.3522) }
 
   around do |example|
-    with_env('NEXT_STEPS_NOTIFICATIONS_ENABLED' => 'true', 'NEXT_STEPS_NOTIFICATIONS_MAX_INACTIVE_DAYS' => nil,
+    with_env('NEXT_STEPS_NOTIFICATIONS_ENABLED' => 'true',
              'NEXT_STEPS_NOTIFICATIONS_ONLY_USER_IDS' => nil, 'NEXT_STEPS_EMAIL_SUNSET_AFTER' => nil) do
       travel_to(monday) { example.run }
     end

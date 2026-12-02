@@ -8,11 +8,13 @@ RSpec.describe NextSteps::Notifications::Eligibility do
   end
 
   # « Cible des envois » (3.1)
-  context 'with the final target of 180 days' do
-    around { |example| with_env('NEXT_STEPS_NOTIFICATIONS_MAX_INACTIVE_DAYS' => '180') { example.run } }
-
+  context 'with a target of 180 days from the first Monday, without tiers' do
     it 'includes a Dormant user signed in 120 days ago' do
       expect(eligible?(create(:user, last_sign_in_at: now - 120.days))).to be true
+    end
+
+    it 'includes a user signed in 170 days ago, with no setting to restrict it' do
+      expect(eligible?(create(:user, last_sign_in_at: now - 170.days))).to be true
     end
 
     it 'leaves out a user not signed in for 200 days' do
@@ -39,21 +41,10 @@ RSpec.describe NextSteps::Notifications::Eligibility do
       expect(eligible?(create(:user, targeting_profile: nil, last_sign_in_at: now - 1.day))).to be true
     end
 
-    it 'never goes beyond 180 days, whatever the variable says' do
-      with_env('NEXT_STEPS_NOTIFICATIONS_MAX_INACTIVE_DAYS' => '365') do
-        expect(described_class.max_inactive_days).to eq(180)
-        expect(eligible?(create(:user, last_sign_in_at: now - 200.days))).to be false
+    it 'ignores the former variable of the tiers' do
+      with_env('NEXT_STEPS_NOTIFICATIONS_MAX_INACTIVE_DAYS' => '30') do
+        expect(eligible?(create(:user, last_sign_in_at: now - 40.days))).to be true
       end
-    end
-  end
-
-  context 'at launch, limited to 30 days by default' do
-    around { |example| with_env('NEXT_STEPS_NOTIFICATIONS_MAX_INACTIVE_DAYS' => nil) { example.run } }
-
-    it 'leaves out a user signed in 40 days ago, and includes one signed in 10 days ago' do
-      expect(described_class.max_inactive_days).to eq(30)
-      expect(eligible?(create(:user, last_sign_in_at: now - 40.days))).to be false
-      expect(eligible?(create(:user, last_sign_in_at: now - 10.days))).to be true
     end
   end
 

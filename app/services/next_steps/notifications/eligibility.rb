@@ -6,23 +6,21 @@ module NextSteps
     # group. The same rule leaves the eligible users out of the weekly planning
     # task (decision 7).
     #
-    # The limit is NEXT_STEPS_NOTIFICATIONS_MAX_INACTIVE_DAYS: 30 by default,
-    # raised by hand (30, 90, 180) and capped at 180, the target of the spec.
+    # The limit is 180 days of inactivity from the first Monday, with no tiers
+    # (decision of 02/12/2026).
     # NEXT_STEPS_NOTIFICATIONS_ONLY_USER_IDS, when set, restricts the sends to
     # these accounts, for a first real send on test accounts.
     module Eligibility
-      DEFAULT_MAX_INACTIVE_DAYS = 30
-      MAX_INACTIVE_DAYS_CAP = 180
+      MAX_INACTIVE_DAYS = 180
 
       class << self
-        # @param max_inactive_days [Integer] the current tier by default
         # @return [ActiveRecord::Relation<User>]
-        def users now: Time.zone.now, max_inactive_days: self.max_inactive_days
+        def users now: Time.zone.now
           scope = User
             .validated
             .where(deleted: false)
             .where("users.targeting_profile IS NULL OR users.targeting_profile != 'team'")
-            .where('users.last_sign_in_at > ?', now - max_inactive_days.days)
+            .where('users.last_sign_in_at > ?', now - MAX_INACTIVE_DAYS.days)
 
           ids = only_user_ids
           ids ? scope.where(id: ids) : scope
@@ -30,12 +28,6 @@ module NextSteps
 
         def eligible? user, now: Time.zone.now
           users(now: now).exists?(id: user.id)
-        end
-
-        def max_inactive_days
-          days = Integer(ENV['NEXT_STEPS_NOTIFICATIONS_MAX_INACTIVE_DAYS'].presence || DEFAULT_MAX_INACTIVE_DAYS, exception: false)
-
-          (days || DEFAULT_MAX_INACTIVE_DAYS).clamp(0, MAX_INACTIVE_DAYS_CAP)
         end
 
         # @return [Array<Integer>, nil] nil when the variable is not set

@@ -16,7 +16,7 @@ namespace :next_steps do
     if ENV['DRY_RUN'].to_s.downcase == 'true'
       counts = NextSteps::Notifications::Weekly.dry_run
 
-      puts "next_steps:notify DRY_RUN #{counts.map { |key, value| value.is_a?(Hash) ? value.map { |tier, count| "#{key}.#{tier}=#{count}" } : "#{key}=#{value}" }.flatten.join(' ')}"
+      puts "next_steps:notify DRY_RUN #{counts.map { |key, value| "#{key}=#{value}" }.join(' ')}"
     else
       enqueued = NextSteps::Notifications::Weekly.call
 

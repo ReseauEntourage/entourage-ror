@@ -4,7 +4,6 @@ require 'tasks/outing_tasks'
 # 5.4: the weekly digest replaces the planning for the users it serves
 describe OutingTasks, '.send_email_with_upcoming' do
   let!(:recent) { create(:public_user, last_sign_in_at: 10.days.ago) }
-  let!(:beyond_tier) { create(:public_user, last_sign_in_at: 40.days.ago) }
   let!(:team) { create(:public_user, targeting_profile: 'team', partner: create(:partner, staff: true), last_sign_in_at: 10.days.ago) }
 
   def planning_recipients
@@ -17,12 +16,12 @@ describe OutingTasks, '.send_email_with_upcoming' do
   end
 
   around do |example|
-    with_env('NEXT_STEPS_NOTIFICATIONS_MAX_INACTIVE_DAYS' => nil, 'NEXT_STEPS_NOTIFICATIONS_ONLY_USER_IDS' => nil) { example.run }
+    with_env('NEXT_STEPS_NOTIFICATIONS_ONLY_USER_IDS' => nil) { example.run }
   end
 
   it 'does not change while the digest is off' do
     with_env('NEXT_STEPS_NOTIFICATIONS_ENABLED' => nil) do
-      expect(planning_recipients).to include(recent.id, beyond_tier.id, team.id)
+      expect(planning_recipients).to include(recent.id, team.id)
     end
   end
 
@@ -31,7 +30,7 @@ describe OutingTasks, '.send_email_with_upcoming' do
       recipients = planning_recipients
 
       expect(recipients).not_to include(recent.id)
-      expect(recipients).to include(beyond_tier.id, team.id)
+      expect(recipients).to include(team.id)
     end
   end
 
