@@ -1,0 +1,16 @@
+<div class="panel panel-default">
+  <div class="panel-heading" style="display: flex; align-items: center; gap: 12px">
+    <%= render 'admin/supervision/state', state: check.state %>
+    <strong><%= check.title %></strong>
+    <span class="text-muted"><%= check.summary %></span>
+  </div>
+  <% if check.rows.any? %>
+    <table class="custom-table" style="margin: 0; width: 100%">
+      <thead><% check.columns.each do |_, header| %><th><%= header %></th><% end %></thead>
+      <% check.rows.each do |row| %>
+        <tr><% check.columns.each do |key, _| %><td><%= sv_cell row[key.to_s] %></td><% end %></tr>
+      <% end %>
+    </table>
+  <% end %>
+  <% if check.hint %><div class="panel-footer text-muted"><%= check.hint %></div><% end %>
+</div>

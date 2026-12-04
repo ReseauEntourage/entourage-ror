@@ -1,0 +1,154 @@
+require 'rails_helper'
+include AuthHelper
+
+describe Admin::SupervisionController do
+  render_views
+
+  pages = %i(sms push openai translations salesforce activity requests database)
+
+  context 'without a super admin' do
+    it 'refuses everyone else' do
+      pages.each do |page|
+        get page
+
+        expect(response).not_to have_http_status(:ok), "#{page} is open to anyone"
+      end
+    end
+
+    it 'refuses a simple admin' do
+      admin_basic_login
+
+      get :sms
+
+      expect(response).not_to have_http_status(:ok)
+    end
+  end
+
+  context 'as a super admin' do
+    let!(:super_admin) { super_admin_basic_login }
+
+    before do
+      $redis.flushdb
+      allow(Sidekiq::Queue).to receive(:new).with('translation').and_return(double(size: 0, latency: 0))
+    end
+
+    it 'renders every page, empty, with the navigation' do
+      pages.each do |page|
+        get page
+
+        expect(response).to have_http_status(:ok), "#{page}: #{response.status}"
+        expect(response.body).to include('Emails', admin_super_admin_emails_path), page.to_s
+        expect(assigns(:error)).to be_nil, "#{page}: #{assigns(:error)}"
+      end
+    end
+
+    it 'shows an analysis that failed, instead of a server error' do
+      allow(Supervision::SmsDashboard).to receive(:call).and_raise(Supervision::Error, 'analyse abandonnée : une requête a dépassé 8s')
+
+      get :sms
+
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include('analyse abandonnée')
+    end
+
+    describe 'sms' do
+      it 'shows the failures' do
+        ENV['SMS_PROVIDER'] = 'AWS'
+        SmsDelivery.create!(phone_number: '+33612345678', status: 'Sending Error', sms_type: 'welcome', provider: 'AWS')
+
+        get :sms
+
+        expect(response.body).to include('Anomalie', 'welcome', 'AWS')
+        expect(response.body).not_to include('+33612345678')
+      ensure
+        ENV.delete('SMS_PROVIDER')
+      end
+    end
+
+    describe 'push' do
+      it 'warns that Rpush stopped' do
+        Rpush::Notification.insert_all([{ type: 'Rpush::Fcm::Notification', app_id: 1, created_at: 2.hours.ago, updated_at: 2.hours.ago }])
+
+        get :push
+
+        expect(response.body).to include('le démon Rpush ne les envoie plus', 'label-danger')
+      end
+    end
+
+    describe 'openai' do
+      it 'shows the errors and the migration hint when nothing works' do
+        OpenaiRequest.insert_all([{ instance_type: 'Entourage', instance_id: 1, module_type: 'matching', status: 'error', error: 'No assistant found', run_ends_at: Time.current, created_at: Time.current, updated_at: Time.current }])
+        create(:openai_assistant, module_type: 'matching', api_key: 'sk-secret')
+
+        get :openai
+
+        expect(response.body).to include('No assistant found', 'API Responses', 'renseignée')
+        expect(response.body).not_to include('sk-secret')
+      end
+    end
+
+    describe 'translations' do
+      it 'tests the service on demand, then shows the answer' do
+        stub_request(:get, 'https://translate.google.com/m?q=Bonjour&sl=fr&tl=en').to_return(status: 429, body: 'captcha')
+
+        post :translations_probe
+
+        expect(response).to redirect_to(admin_supervision_translations_path)
+
+        get :translations
+
+        expect(response.body).to include('captcha', 'alert-danger')
+      end
+    end
+
+    describe 'salesforce' do
+      before do
+        SalesforceSyncFailure.record!('User', create(:public_user).id, 'upsert', Restforce::ResponseError.new('INVALID_FIELD: no such column'))
+        SalesforceSyncFailure.record!('Outing', 99_999, 'update', StandardError.new('boom'))
+      end
+
+      it 'lists what could not be synchronized and why' do
+        get :salesforce
+
+        expect(response.body).to include('INVALID_FIELD', 'boom', 'User (1)', 'Outing (1)', 'Restforce::ResponseError')
+        expect(assigns(:failures).size).to eq 2
+      end
+
+      it 'filters by type' do
+        get :salesforce, params: { type: 'Outing' }
+
+        expect(assigns(:failures).map(&:record_type)).to eq ['Outing']
+      end
+    end
+
+    describe 'requests' do
+      it 'shows the measured endpoints' do
+        30.times { Supervision::RequestTimings.record(controller: 'Admin::UsersController', action: 'index', duration: 120, status: 200) }
+        Supervision::RequestTimings.flush!
+
+        get :requests, params: { kind: 'admin' }
+
+        expect(response.body).to include('Admin::UsersController#index', '≤ 200 ms')
+      end
+    end
+
+    describe 'database' do
+      it 'shows the diagnostics, and the slowest queries or why there are none' do
+        get :database
+
+        expect(response.body).to include('Connexions', 'Plus grosses tables', 'Requêtes les plus lentes')
+      end
+    end
+  end
+
+  describe 'the emails page' do
+    it 'shares the navigation of the supervision pages' do
+      super_admin_basic_login
+      allow(MailjetDashboardService).to receive(:call).and_return(MailjetDashboardService::Result.new(rows: [], fetched_at: Time.zone.now))
+
+      get :sms # same layout; the emails page itself is covered by SuperAdminController's spec
+
+      expect(response.body).to include(admin_super_admin_emails_path)
+    end
+  end
+end

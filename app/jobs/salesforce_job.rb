@@ -13,6 +13,18 @@ class SalesforceJob
   def perform(class_name, id, verb)
     instance = class_name.constantize.find(id)
 
+    synchronize(instance, verb)
+
+    SalesforceSyncFailure.resolve(class_name, id)
+  rescue ActiveRecord::RecordNotFound
+    raise # nothing left to synchronize, nothing to report
+  rescue StandardError => e
+    # the job never retries: keep what failed and why, for the supervision page
+    SalesforceSyncFailure.record!(class_name, id, verb, e)
+    raise
+  end
+
+  def synchronize(instance, verb)
     return perform_destroy(instance) if verb == 'destroy'
     return perform_upsert(instance) if ['create', 'upsert'].include?(verb)
 
