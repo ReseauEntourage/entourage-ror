@@ -14,7 +14,7 @@ describe MemberMailer, '#next_step_digest', type: :mailer do
   around { |example| with_env('MOBILE_HOST' => 'https://www.entourage.social', 'WEBSITE_URL' => 'https://www.entourage.social') { example.run } }
 
   it 'uses the digest template, campaign and unsubscribe category' do
-    expect(mail['X-MJ-TemplateID'].value).to eq('14519704')
+    expect(mail['X-MJ-TemplateID'].value).to eq('8544019')
     expect(mail['X-Mailjet-Campaign'].value).to eq('next_step_digest')
     expect(JSON.parse(mail['X-MJ-EventPayload'].value)).to eq(
       'next_step_notification_id' => notification.id,

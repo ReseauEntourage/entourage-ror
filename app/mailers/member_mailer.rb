@@ -218,7 +218,7 @@ class MemberMailer < MailjetMailer
     variables = variables.merge(hero_url: without_login_token(variables[:hero_url]))
 
     mailjet_email to: notification.user,
-                  template_id: 14519704,
+                  template_id: 8544019, # API id of the template, not the 14519704 of the Mailjet editor URL
                   campaign_name: 'next_step_digest',
                   unsubscribe_category: :next_step_digest,
                   payload: { next_step_notification_id: notification.id },
