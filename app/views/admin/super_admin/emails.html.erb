@@ -3,12 +3,13 @@
     <div>
       <div class="h1" style="display: flex; align-items: center;">
         <div style="flex-grow: 1">Emails envoyés par la plateforme</div>
-        <%= link_to "Rafraîchir", admin_super_admin_emails_path(refresh: 1), class: "btn btn-default" %>
+        <%= button_to "Rafraîchir", admin_super_admin_emails_refresh_path, method: :post, class: "btn btn-default",
+              data: { disable_with: "Calcul en cours (5 à 10 s)…" } %>
       </div>
 
       <p class="text-muted">
         Source : API Mailjet, analyse des <%= MailjetDashboardService::MESSAGES_PER_CAMPAIGN %> messages les plus récents de chaque campagne.
-        <% if @fetched_at %>Données mises en cache 10 minutes, relevées le <%= l(@fetched_at, format: :short) %>.<% end %>
+        <% if @fetched_at %>Calcul mis en cache 1 jour (recalculé chaque jour par une tâche planifiée), relevé le <%= l(@fetched_at, format: :short) %>.<% end %>
         Les newsletters et workflows gérés dans Mailjet ne sont pas listés.
       </p>
 

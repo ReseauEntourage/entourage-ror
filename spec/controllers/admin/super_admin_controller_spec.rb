@@ -43,10 +43,21 @@ describe Admin::SuperAdminController do
         expect(response.body).to include('papotages_invitation_j7', 'error in template language: outing.address', 'label-danger', 'label-success')
       end
 
-      it 'passes the refresh request to the service' do
+      it 'recomputes on demand, then shows the page' do
         expect(MailjetDashboardService).to receive(:call).with(refresh: true).and_return(result)
 
-        get :emails, params: { refresh: '1' }
+        post :refresh_emails
+
+        expect(response).to redirect_to(admin_super_admin_emails_path)
+      end
+
+      it 'tells when it can not recompute' do
+        allow(MailjetDashboardService).to receive(:call).and_raise(MailjetDashboardService::Error, 'Mailjet 401')
+
+        post :refresh_emails
+
+        expect(response).to redirect_to(admin_super_admin_emails_path)
+        expect(flash[:error]).to eq 'Recalcul impossible : Mailjet 401'
       end
 
       it 'shows the error when Mailjet can not be read' do
@@ -68,6 +79,14 @@ describe Admin::SuperAdminController do
         get :emails
 
         expect(response).to redirect_to(new_session_path(continue: '/super_admin/emails'))
+      end
+
+      it 'can not force a recompute either' do
+        expect(MailjetDashboardService).not_to receive(:call)
+
+        post :refresh_emails
+
+        expect(response).to redirect_to(new_session_path)
       end
     end
   end

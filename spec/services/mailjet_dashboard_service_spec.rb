@@ -25,7 +25,8 @@ describe MailjetDashboardService do
 
   before do
     stub_const('ENV', ENV.to_hash.merge('MAILJET_API_KEY' => 'k', 'MAILJET_SECRET_KEY' => 's'))
-    Rails.cache.clear
+    # $redis is the local Redis (not a fake): only remove our own key
+    $redis.del(described_class::CACHE_KEY)
   end
 
   describe '.call' do
@@ -139,19 +140,66 @@ describe MailjetDashboardService do
       it { expect(result.rows.first.last_failure_reason).to eq 'raison indisponible (Mailjet 500)' }
     end
 
-    context 'when the result is cached' do
+    describe 'daily snapshot' do
+      let(:now) { Time.zone.parse('2026-12-04 07:00:00 UTC') }
+
+      # (the suite resets Timecop before each example: freeze in a before, not an around)
       before do
-        stub_campaigns(10 => 'welcome')
-        stub_messages(10, [message(1, 'sent', '2026-12-04T12:00:00Z')])
+        Timecop.freeze(now)
+        stub_campaigns(10 => 'papotages_invitation_j7')
+        stub_messages(10, [message(1, 'blocked', '2026-12-04T06:00:00Z')])
+        stub_history(1, [{ 'EventType' => 'blocked', 'State' => 'error in template language', 'Comment' => '' }])
       end
 
-      it 'calls Mailjet once, until a refresh is requested' do
-        described_class.call
-        described_class.call
-        expect(a_request(:get, "#{api}/message").with(query: hash_including({}))).to have_been_made.once
+      def mailjet_calls
+        a_request(:get, "#{api}/message").with(query: hash_including({}))
+      end
 
+      it 'is computed once a day, and stored with all its rows' do
+        first = described_class.call
+        second = Timecop.freeze(now + 23.hours) { described_class.call }
+
+        expect(mailjet_calls).to have_been_made.once
+        expect(second.fetched_at).to be_within(1.second).of(first.fetched_at)
+        expect(second.rows.first).to have_attributes(
+          name: 'papotages_invitation_j7', failed: 1, last_failure_reason: 'error in template language',
+          last_sent_at: Time.zone.parse('2026-12-04T06:00:00Z')
+        )
+        expect(second.rows.first.state).to eq :error
+      end
+
+      it 'is recomputed once it is a day old' do
+        described_class.call
+        Timecop.freeze(now + 25.hours) { described_class.call }
+
+        expect(mailjet_calls).to have_been_made.twice
+      end
+
+      it 'is recomputed on demand' do
+        described_class.call
         described_class.call(refresh: true)
-        expect(a_request(:get, "#{api}/message").with(query: hash_including({}))).to have_been_made.twice
+
+        expect(mailjet_calls).to have_been_made.twice
+      end
+
+      it 'stays in Redis longer than a day, for a late daily task' do
+        described_class.call
+
+        expect($redis.ttl(described_class::CACHE_KEY)).to be > 1.day.to_i
+      end
+
+      it 'is computed again when the stored snapshot is unreadable' do
+        $redis.set(described_class::CACHE_KEY, 'not json')
+
+        expect(described_class.call.rows.map(&:name)).to eq ['papotages_invitation_j7']
+        expect(mailjet_calls).to have_been_made.once
+      end
+
+      it 'still answers when Redis is down' do
+        allow($redis).to receive(:get).and_raise(Redis::CannotConnectError)
+        allow($redis).to receive(:set).and_raise(Redis::CannotConnectError)
+
+        expect(described_class.call.rows.map(&:name)).to eq ['papotages_invitation_j7']
       end
     end
 
