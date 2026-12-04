@@ -12,6 +12,10 @@ module Admin
       load_report Supervision::SmsDashboard
     end
 
+    def push
+      load_report Supervision::PushDashboard
+    end
+
     private
 
     def load_report(dashboard, **options)

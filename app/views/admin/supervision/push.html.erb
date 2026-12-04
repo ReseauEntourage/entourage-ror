@@ -1,0 +1,48 @@
+<div class="container"><div class="row"><div>
+  <%= render 'admin/supervision/nav' %>
+  <%= sv_header 'Notifications push', @report, intro: "Source : table rpush_notifications, 24 dernières heures (au plus #{number_with_delimiter Supervision::PushDashboard::MAX_ROWS} notifications). « Délivrée » signifie acceptée par APNs ou FCM. Une notification en attente depuis plus de #{Supervision::PushDashboard::STUCK_AFTER.inspect} signale en général que Rpush (embarqué dans le worker Sidekiq) ne tourne plus." %>
+
+  <% if @error %>
+    <div class="alert alert-danger"><%= @error %></div>
+  <% else %>
+    <% if @report.stuck %>
+      <div class="alert alert-danger">
+        Des notifications attendent depuis <%= sv_time @report.oldest_waiting_at %> : le démon Rpush ne les envoie plus.
+      </div>
+    <% end %>
+    <p>
+      File d'attente : <strong><%= number_with_delimiter @report.queue_size %><%= '+' if @report.queue_capped %></strong> notification(s)
+      <% if @report.oldest_waiting_at %>· la plus ancienne : <%= sv_time @report.oldest_waiting_at %><% end %>
+      · dernière délivrée : <%= sv_time @report.last_delivered_at %>
+    </p>
+
+    <h3>Par plateforme (24 h)</h3>
+    <table class="custom-table">
+      <thead><th>Plateforme</th><th>Total</th><th>Délivrées</th><th>En attente</th><th>Échecs (appareil)</th><th>Échecs (autres)</th></thead>
+      <% @report.lines.each do |line| %>
+        <tr>
+          <td><%= line.platform %></td><td><%= number_with_delimiter line.total %></td><td><%= number_with_delimiter line.delivered %></td>
+          <td><%= line.waiting %></td><td><%= line.recipient_failed %></td><td><strong><%= line.other_failed %></strong></td>
+        </tr>
+      <% end %>
+    </table>
+    <p class="text-muted">
+      Échecs « appareil » : jeton invalide ou désinstallation, sans lien avec la plateforme (non pris en compte dans l'état).
+      Échecs « autres » : authentification, quotas, erreurs du fournisseur ou de la plateforme.
+    </p>
+
+    <% if @report.errors.any? %>
+      <h3>Erreurs les plus fréquentes</h3>
+      <table class="custom-table">
+        <thead><th>Plateforme</th><th>Code</th><th>Raison</th><th>Nature</th><th>Nombre</th><th>Dernière</th></thead>
+        <% @report.errors.each do |error| %>
+          <tr>
+            <td><%= error.platform %></td><td><%= error.code %></td><td><%= error.description %></td>
+            <td><%= error.recipient ? 'Appareil' : 'Autre' %></td><td><%= error.count %></td><td><%= sv_time error.last_at %></td>
+          </tr>
+        <% end %>
+      </table>
+    <% end %>
+    <p class="text-muted"><%= sv_number @report.analysed_rows %> lignes parcourues (borne par identifiant) ; la file d'attente est lue par l'index partiel de la table.</p>
+  <% end %>
+</div></div></div>

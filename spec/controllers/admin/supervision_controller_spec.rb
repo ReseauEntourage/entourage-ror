@@ -4,7 +4,7 @@ include AuthHelper
 describe Admin::SupervisionController do
   render_views
 
-  pages = %i(sms)
+  pages = %i(sms push)
 
   context 'without a super admin' do
     it 'refuses everyone else' do
@@ -62,6 +62,16 @@ describe Admin::SupervisionController do
         expect(response.body).not_to include('+33612345678')
       ensure
         ENV.delete('SMS_PROVIDER')
+      end
+    end
+
+    describe 'push' do
+      it 'warns that Rpush stopped' do
+        Rpush::Notification.insert_all([{ type: 'Rpush::Fcm::Notification', app_id: 1, created_at: 2.hours.ago, updated_at: 2.hours.ago }])
+
+        get :push
+
+        expect(response.body).to include('le démon Rpush ne les envoie plus', 'label-danger')
       end
     end
 
