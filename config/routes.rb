@@ -52,6 +52,7 @@ Rails.application.routes.draw do
         get :salesforce
         get :activity
         get :requests
+        get :database
       end
 
       resources :actions, only: [:index] do
