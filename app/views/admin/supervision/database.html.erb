@@ -1,0 +1,35 @@
+<div class="container"><div class="row"><div>
+  <%= render 'admin/supervision/nav' %>
+  <%= sv_header 'Base de données', @report, intro: "Diagnostic lu dans les vues statistiques de PostgreSQL (ce que lisent heroku pg:diagnose et pg:outliers), sans toucher aux tables de l'application. Les compteurs cumulent depuis la dernière remise à zéro des statistiques. Les valeurs écrites dans les requêtes sont masquées (?)." %>
+
+  <% if @error %>
+    <div class="alert alert-danger"><%= @error %></div>
+  <% else %>
+    <p>
+      PostgreSQL <%= @report.database['version'] %> · base <strong><%= @report.database['name'] %></strong> :
+      <%= number_to_human_size @report.database['size_bytes'] %> · statistiques cumulées depuis le <%= sv_time @report.database['stats_reset'] %>.
+    </p>
+
+    <% @report.checks.each do |check| %><%= render 'admin/supervision/check', check: check %><% end %>
+
+    <h3>Requêtes les plus lentes</h3>
+    <% slow = @report.slow_queries %>
+    <% if slow[:available] %>
+      <% [['Qui ont pris le plus de temps au total', slow[:by_total]], ["Les plus lentes en moyenne (au moins #{Supervision::DatabaseDashboard::MIN_CALLS} appels)", slow[:by_mean]]].each do |title, queries| %>
+        <h4><%= title %></h4>
+        <table class="custom-table" style="width: 100%">
+          <thead><th>Requête</th><th>Appels</th><th>Moyenne (ms)</th><th>Maximum (ms)</th><th>Total (ms)</th><th>Part du total</th><th>Lignes</th></thead>
+          <% queries.each do |query| %>
+            <tr>
+              <td style="max-width: 600px; word-break: break-word"><code><%= query['query'] %></code></td>
+              <td><%= sv_cell query['calls'] %></td><td><%= sv_cell query['mean_ms'] %></td><td><%= sv_cell query['max_ms'] %></td>
+              <td><%= sv_cell query['total_ms'] %></td><td><%= sv_cell query['share'] %> %</td><td><%= sv_cell query['rows'] %></td>
+            </tr>
+          <% end %>
+        </table>
+      <% end %>
+    <% else %>
+      <div class="alert alert-warning"><%= slow[:message] %></div>
+    <% end %>
+  <% end %>
+</div></div></div>

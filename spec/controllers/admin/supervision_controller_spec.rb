@@ -4,7 +4,7 @@ include AuthHelper
 describe Admin::SupervisionController do
   render_views
 
-  pages = %i(sms push openai translations salesforce activity requests)
+  pages = %i(sms push openai translations salesforce activity requests database)
 
   context 'without a super admin' do
     it 'refuses everyone else' do
@@ -132,6 +132,13 @@ describe Admin::SupervisionController do
       end
     end
 
+    describe 'database' do
+      it 'shows the diagnostics, and the slowest queries or why there are none' do
+        get :database
+
+        expect(response.body).to include('Connexions', 'Plus grosses tables', 'Requêtes les plus lentes')
+      end
+    end
   end
 
   describe 'the emails page' do

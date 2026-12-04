@@ -51,6 +51,10 @@ module Admin
       load_report Supervision::RequestsDashboard, kind: @kind
     end
 
+    def database
+      load_report Supervision::DatabaseDashboard
+    end
+
     private
 
     def load_report(dashboard, **options)
