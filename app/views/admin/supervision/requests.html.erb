@@ -1,0 +1,62 @@
+<div class="container"><div class="row"><div>
+  <%= render 'admin/supervision/nav' %>
+  <%= sv_header 'Temps de réponse', @report, intro: "Durée de chaque requête de l'API et du back-office, mesurée par l'application elle-même (compteurs dans Redis, sans URL ni donnée personnelle). Les percentiles sont des bornes hautes : « p95 ≤ 300 ms » signifie que 95 % des requêtes ont pris au plus 300 ms. La mesure n'existe que depuis la mise en service de cette page." %>
+
+  <% if @error %>
+    <div class="alert alert-danger"><%= @error %></div>
+  <% else %>
+    <% unless @report.enabled %><div class="alert alert-warning">DISABLE_REQUEST_TIMINGS est actif : plus aucune requête n'est mesurée.</div><% end %>
+
+    <h3>24 dernières heures</h3>
+    <table class="custom-table">
+      <thead><th>État</th><th>Type</th><th>Requêtes</th><th>Moyenne</th><th>p50</th><th>p95</th><th>p99</th><th>Part en base</th><th>Erreurs 5xx</th></thead>
+      <% labels = { 'api' => 'API (applications)', 'admin' => 'Back-office', 'other' => 'Autres (webhooks, pages publiques)' } %>
+      <% @report.summaries.each do |summary| %>
+        <% stats = summary.stats %>
+        <tr>
+          <td><%= render 'admin/supervision/state', state: summary.state %></td><td><%= labels.fetch(summary.kind) %></td><td><%= number_with_delimiter stats.requests %></td>
+          <td><%= sv_mean stats.mean_ms %></td><td><%= sv_limit stats.percentile(0.5) %></td><td><strong><%= sv_limit stats.percentile(0.95) %></strong></td><td><%= sv_limit stats.percentile(0.99) %></td>
+          <td><%= stats.db_share ? "#{stats.db_share} %" : '—' %></td><td><%= sv_percent stats.errors, stats.requests %></td>
+        </tr>
+      <% end %>
+    </table>
+    <p class="text-muted">Part en base : part du temps de réponse passée dans les requêtes SQL. Alerte : p95 à 2 s (attention) ou 5 s (anomalie, la limite de la plateforme), 5xx à 1 % ou 5 %.</p>
+
+    <h3>Heure par heure</h3>
+    <table class="custom-table">
+      <thead>
+        <th>Heure</th>
+        <% %w(api admin).each do |kind| %><th><%= kind == 'api' ? 'API' : 'Back-office' %> : requêtes</th><th>moyenne</th><th>p95</th><% end %>
+      </thead>
+      <% @report.hours.each do |time, by_kind| %>
+        <tr>
+          <td><%= l time, format: '%a %d/%m %Hh' %></td>
+          <% %w(api admin).each do |kind| %>
+            <% stats = by_kind[kind] %>
+            <td><%= stats ? number_with_delimiter(stats.requests) : 0 %></td><td><%= sv_mean stats&.mean_ms %></td><td><%= sv_limit stats&.percentile(0.95) %></td>
+          <% end %>
+        </tr>
+      <% end %>
+    </table>
+
+    <h3>Endpoints (aujourd'hui et hier)</h3>
+    <ul class="nav nav-pills" style="margin-bottom: 10px">
+      <li class="<%= :active unless @kind %>"><%= link_to 'Tous', admin_supervision_requests_path %></li>
+      <li class="<%= :active if @kind == 'api' %>"><%= link_to 'API', admin_supervision_requests_path(kind: 'api') %></li>
+      <li class="<%= :active if @kind == 'admin' %>"><%= link_to 'Back-office', admin_supervision_requests_path(kind: 'admin') %></li>
+    </ul>
+    <% { 'Les plus lents (p95)' => @report.slowest, 'Ceux qui consomment le plus de temps (total)' => @report.busiest }.each do |title, endpoints| %>
+      <h4><%= title %> <small>(au moins <%= Supervision::RequestsDashboard::MIN_REQUESTS %> requêtes)</small></h4>
+      <table class="custom-table">
+        <thead><th>Endpoint</th><th>Requêtes</th><th>Moyenne</th><th>p95</th><th>Temps total</th><th>Part en base</th><th>Erreurs 5xx</th></thead>
+        <% endpoints.each do |endpoint| %>
+          <% stats = endpoint.stats %>
+          <tr>
+            <td><%= endpoint.name %></td><td><%= number_with_delimiter stats.requests %></td><td><%= sv_mean stats.mean_ms %></td><td><%= sv_limit stats.percentile(0.95) %></td>
+            <td><%= sv_duration stats.total_ms / 1000 %></td><td><%= stats.db_share ? "#{stats.db_share} %" : '—' %></td><td><%= stats.errors %></td>
+          </tr>
+        <% end %>
+      </table>
+    <% end %>
+  <% end %>
+</div></div></div>

@@ -1,0 +1,16 @@
+<% tabs = [
+  ['Emails', admin_super_admin_emails_path],
+  ['SMS', admin_supervision_sms_path],
+  ['Push', admin_supervision_push_path],
+  ['OpenAI', admin_supervision_openai_path],
+  ['Traductions', admin_supervision_translations_path],
+  ['Salesforce', admin_supervision_salesforce_path],
+  ['Activité', admin_supervision_activity_path],
+  ['Temps de réponse', admin_supervision_requests_path],
+  ['Base de données', admin_supervision_database_path]
+] %>
+<ul class="nav nav-tabs" style="margin-bottom: 20px">
+  <% tabs.each do |label, path| %>
+    <li role="presentation" class="<%= :active if current_page?(path) %>"><%= link_to label, path %></li>
+  <% end %>
+</ul>

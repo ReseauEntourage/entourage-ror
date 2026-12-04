@@ -1,6 +1,8 @@
 <div class="container">
   <div class="row">
     <div>
+      <%= render 'admin/supervision/nav' %>
+
       <div class="h1" style="display: flex; align-items: center;">
         <div style="flex-grow: 1">Emails envoyés par la plateforme</div>
         <%= button_to "Rafraîchir", admin_super_admin_emails_refresh_path, method: :post, class: "btn btn-default",

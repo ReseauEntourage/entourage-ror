@@ -12,6 +12,16 @@ module Translatable
     has_one :translation, as: :instance
   end
 
+  # the raw response of the translation service (also used by the supervision page, see
+  # Supervision::TranslationsDashboard.probe)
+  def self.fetch_translation text, from_lang, lang
+    uri = URI(BASE_URI % [from_lang, lang, CGI.escape(text)])
+
+    Net::HTTP.start(uri.host, uri.port, use_ssl: uri.scheme == 'https') do |http|
+      http.request Net::HTTP::Get.new(uri, {})
+    end
+  end
+
   # records translation in translations table
   def translate!
     return unless translation_keys.any?
@@ -57,11 +67,7 @@ module Translatable
   def text_translation text, lang
     lang ||= Translation::DEFAULT_LANG
 
-    uri = URI(BASE_URI % [from_lang, lang, CGI.escape(text)])
-
-    response = Net::HTTP.start(uri.host, uri.port, use_ssl: uri.scheme == 'https') do |http|
-      http.request Net::HTTP::Get.new(uri, {})
-    end
+    response = Translatable.fetch_translation(text, from_lang, lang)
 
     return unless response.present?
     return unless response.code == '200'
