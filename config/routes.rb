@@ -46,6 +46,7 @@ Rails.application.routes.draw do
       scope 'super_admin/supervision', as: :supervision, controller: :supervision do
         get :sms
         get :push
+        get :openai
       end
 
       resources :actions, only: [:index] do

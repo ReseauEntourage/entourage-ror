@@ -16,6 +16,10 @@ module Admin
       load_report Supervision::PushDashboard
     end
 
+    def openai
+      load_report Supervision::OpenaiDashboard
+    end
+
     private
 
     def load_report(dashboard, **options)
