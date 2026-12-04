@@ -4,7 +4,7 @@ include AuthHelper
 describe Admin::SupervisionController do
   render_views
 
-  pages = %i(sms push openai translations salesforce activity requests database)
+  pages = %i(overview sms push openai translations salesforce activity requests database)
 
   context 'without a super admin' do
     it 'refuses everyone else' do
@@ -49,6 +49,49 @@ describe Admin::SupervisionController do
 
       expect(response).to have_http_status(:ok)
       expect(response.body).to include('analyse abandonnée')
+    end
+
+    describe 'overview' do
+      it 'lists what needs an action, with a link to the page that details it' do
+        ENV['SMS_PROVIDER'] = 'AWS'
+        SmsDelivery.create!(phone_number: '+33612345678', status: 'Sending Error', sms_type: 'welcome', provider: 'AWS', created_at: 1.hour.ago)
+
+        get :overview
+
+        expect(response.body).to include('Synthèse', 'Anomalie', 'label-danger', admin_supervision_sms_path, 'Durée du calcul')
+        expect(response.body).not_to include('+33612345678')
+      ensure
+        ENV.delete('SMS_PROVIDER')
+      end
+
+      it 'says when there is nothing to report' do
+        allow(Supervision::Overview).to receive(:call).and_return(
+          Supervision::Overview::Result.new(issues: [], sources: [], fetched_at: Time.zone.now)
+        )
+
+        get :overview
+
+        expect(response.body).to include('Rien à signaler')
+      end
+
+      it 'lists the sources that could not be analyzed' do
+        source = Supervision::Overview::Source.new(key: :emails, title: 'Emails', path: '/x', status: :missing, message: 'Aucun relevé', ms: 1)
+        allow(Supervision::Overview).to receive(:call).and_return(
+          Supervision::Overview::Result.new(issues: [], sources: [source], fetched_at: Time.zone.now)
+        )
+
+        get :overview
+
+        expect(response.body).to include('Sources non analysées', 'Aucun relevé')
+      end
+
+      it 'recomputes on demand, then shows the page' do
+        expect(Supervision::Overview).to receive(:call).with(refresh: true)
+
+        post :refresh_overview
+
+        expect(response).to redirect_to(admin_supervision_overview_path)
+      end
     end
 
     describe 'sms' do
