@@ -44,6 +44,27 @@ that appeared, or show one that is already solved. So:
 - the pages are computed when opened (bounded queries, see above);
 - the synthesis is computed when opened too, but kept 5 minutes in Redis (`Overview::CACHE_TTL`), so that
   opening it costs nothing even when the database is struggling, and recomputed by `rake supervision:refresh_overview`
-  (to be scheduled every 10 minutes, it also logs one line per issue, `type=supervision.issue`, for the alerts);
+  (to be scheduled every hour, it also logs one line per issue, `type=supervision.issue`, and sends the Slack alert, see below);
 - what moves slowly (sequences, transaction age, dead tuples, unused indexes, table sizes, yesterday's activity)
   would be fine daily, but computing it with the rest costs nothing worth saving.
+
+## Slack alert
+
+`rake supervision:refresh_overview` ends with `Supervision::SlackAlert`, which compares the new synthesis with the
+previous run (kept in Redis, `supervision:alert:state:v1`) and posts only on a change, so that the channel stays readable:
+
+- a **red** indicator that was not red at the previous run: a message at once; the same for a source whose analysis
+  fails 3 runs in a row (one failed run is noise, but "no analysis" must never look like "all is well");
+- one of those that is not red any more: a short "resolved" message;
+- **once a day** (first run from 9:00, Paris), the recap of everything still open, yellow included, or a green check;
+  yellow indicators wait for it.
+
+A message carries the label of the indicator and a link to its page, no detail (it can hold a provider's error
+text) and never personal data. It is posted by `SlackServices::SupervisionAlert`, to the webhook of the
+`SLACK_SUPERVISION` variable (`{"url": "...", "channel": "..."}` as the other Slack variables, see `.env.dist`). A webhook
+posts to one channel, so it is a dedicated one: do not reuse `SLACK_SIGNAL` (moderation), `SLACK_WEBHOOKS` (stack
+traces) or `SLACK_WEBHOOK_URL` (SMS sent by the Slack provider, exports). Without the variable nothing is sent and nothing is
+remembered (the first run after setting it tells what is red). If Slack can not be reached, the state is kept as it was and
+the next run tries again.
+
+Scheduling (Heroku Scheduler, every hour): `bundle exec rake supervision:refresh_overview`.
