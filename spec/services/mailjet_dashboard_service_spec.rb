@@ -3,8 +3,9 @@ require 'rails_helper'
 describe MailjetDashboardService do
   let(:api) { 'https://api.mailjet.com/v3/REST' }
 
-  def message(id, status, at)
-    { 'ID' => id, 'Status' => status, 'ArrivedAt' => at }
+  # Mailjet states: 1 user unknown, 14 preblocked, 17 bad or empty template, 18 error in template language
+  def message(id, status, at, state_id = nil)
+    { 'ID' => id, 'Status' => status, 'ArrivedAt' => at, 'StateID' => state_id }.compact
   end
 
   def stub_campaigns(campaigns)
@@ -37,8 +38,8 @@ describe MailjetDashboardService do
         stub_campaigns(10 => 'papotages_invitation_j7', 11 => 'welcome', 12 => 'no_message')
         # the API answers the most recent messages first
         stub_messages(10, [
-          message(3, 'blocked', '2026-12-04T12:00:18Z'),
-          message(2, 'blocked', '2026-12-04T12:00:17Z'),
+          message(3, 'blocked', '2026-12-04T12:00:18Z', 18),
+          message(2, 'blocked', '2026-12-04T12:00:17Z', 18),
           message(1, 'sent', '2026-12-03T12:00:10Z')
         ])
         stub_messages(11, [message(5, 'sent', '2026-12-04T09:00:01Z'), message(4, 'opened', '2026-12-04T09:00:00Z')])
@@ -89,8 +90,8 @@ describe MailjetDashboardService do
     context 'when only an older run failed' do
       before do
         stub_campaigns(10 => 'welcome')
-        stub_messages(10, [message(2, 'sent', '2026-12-04T12:00:00Z'), message(1, 'blocked', '2026-12-01T12:00:00Z')])
-        stub_history(1, [{ 'EventType' => 'blocked', 'State' => 'preblocked', 'Comment' => '' }])
+        stub_messages(10, [message(2, 'sent', '2026-12-04T12:00:00Z'), message(1, 'blocked', '2026-12-01T12:00:00Z', 17)])
+        stub_history(1, [{ 'EventType' => 'blocked', 'State' => 'bad or empty template', 'Comment' => '' }])
       end
 
       it 'is ok, but still counts the failure and gives its reason' do
@@ -98,26 +99,67 @@ describe MailjetDashboardService do
 
         expect(row.state).to eq :ok
         expect(row.failed).to eq 1
-        expect(row.last_failure_reason).to eq 'preblocked'
+        expect(row.last_failure_reason).to eq 'bad or empty template'
       end
     end
 
-    context 'when a run partly failed' do
+    context 'when a run partly failed because of the template' do
       before do
         stub_campaigns(10 => 'welcome')
         stub_messages(10, [
-          message(3, 'hardbounced', '2026-12-04T12:00:02Z'),
+          message(3, 'blocked', '2026-12-04T12:00:02Z', 18),
           message(2, 'sent', '2026-12-04T12:00:01Z'),
           message(1, 'sent', '2026-12-04T12:00:00Z')
         ])
-        stub_history(3, [{ 'EventType' => 'bounce', 'State' => 'user unknown', 'Comment' => '' }])
+        stub_history(3, [{ 'EventType' => 'blocked', 'State' => 'error in template language', 'Comment' => '' }])
       end
 
-      it 'is a warning, with the reason of the bounce' do
+      it 'is a warning, with the reason given by Mailjet' do
         row = result.rows.first
 
         expect(row.state).to eq :warning
-        expect(row.last_failure_reason).to eq 'user unknown'
+        expect(row.last_failure_reason).to eq 'error in template language'
+      end
+    end
+
+    context 'when the messages are refused because of their recipient' do
+      before do
+        stub_campaigns(10 => 'planning_hebdo')
+        stub_messages(10, [
+          message(5, 'blocked', '2026-12-04T12:00:04Z', 14),  # preblocked
+          message(4, 'hardbounced', '2026-12-04T12:00:03Z', 1), # user unknown
+          message(3, 'softbounced', '2026-12-04T12:00:02Z', 3), # quota exceeded
+          message(2, 'blocked', '2026-12-04T12:00:01Z', 19),  # typofix
+          message(1, 'sent', '2026-12-04T12:00:00Z')
+        ])
+      end
+
+      it 'counts them apart, and leaves the campaign ok' do
+        row = result.rows.first
+
+        expect(row.state).to eq :ok
+        expect(row).to have_attributes(total: 5, delivered: 1, failed: 0, rejected: 4, pending: 0, last_run_failed: 0)
+        expect(row.last_failure_at).to be_nil
+        expect(a_request(:get, %r{#{api}/messagehistory})).not_to have_been_made
+      end
+    end
+
+    context 'when template errors come with refused recipients' do
+      before do
+        stub_campaigns(10 => 'planning_hebdo')
+        stub_messages(10, [
+          message(3, 'blocked', '2026-12-04T12:00:02Z', 14),
+          message(2, 'blocked', '2026-12-04T12:00:01Z', 18),
+          message(1, 'sent', '2026-12-04T12:00:00Z')
+        ])
+        stub_history(2, [{ 'EventType' => 'blocked', 'State' => 'error in template language', 'Comment' => '' }])
+      end
+
+      it 'counts only the template error as a failure of the run' do
+        row = result.rows.first
+
+        expect(row).to have_attributes(delivered: 1, failed: 1, rejected: 1, last_run_total: 3, last_run_failed: 1, last_failure_id: 2)
+        expect(row.state).to eq :warning
       end
     end
 
@@ -127,13 +169,13 @@ describe MailjetDashboardService do
         stub_messages(10, [message(2, 'queued', '2026-12-04T12:00:01Z'), message(1, 'sent', '2026-12-04T12:00:00Z')])
       end
 
-      it { expect(result.rows.first).to have_attributes(total: 2, delivered: 1, failed: 0, pending: 1) }
+      it { expect(result.rows.first).to have_attributes(total: 2, delivered: 1, failed: 0, rejected: 0, pending: 1) }
     end
 
     context 'when the reason of a failure can not be read' do
       before do
         stub_campaigns(10 => 'welcome')
-        stub_messages(10, [message(1, 'blocked', '2026-12-04T12:00:00Z')])
+        stub_messages(10, [message(1, 'blocked', '2026-12-04T12:00:00Z', 18)])
         stub_request(:get, "#{api}/messagehistory/1").to_return(status: 500, body: '{}')
       end
 
@@ -147,7 +189,7 @@ describe MailjetDashboardService do
       before do
         Timecop.freeze(now)
         stub_campaigns(10 => 'papotages_invitation_j7')
-        stub_messages(10, [message(1, 'blocked', '2026-12-04T06:00:00Z')])
+        stub_messages(10, [message(1, 'blocked', '2026-12-04T06:00:00Z', 18)])
         stub_history(1, [{ 'EventType' => 'blocked', 'State' => 'error in template language', 'Comment' => '' }])
       end
 

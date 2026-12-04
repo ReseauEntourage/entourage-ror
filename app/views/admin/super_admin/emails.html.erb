@@ -17,7 +17,9 @@
         <span class="label label-success">OK</span> aucun échec lors du dernier envoi ·
         <span class="label label-warning">Partiel</span> une partie du dernier envoi a échoué ·
         <span class="label label-danger">Échec</span> la moitié ou plus du dernier envoi a échoué
-        (échec = bloqué par Mailjet ou rebond).
+        (échec = message bloqué à cause du gabarit : variable manquante, gabarit vide ou non publié).
+        Les rebonds et blocages liés au destinataire (adresse inconnue, boîte pleine, faute de frappe,
+        adresse déjà bloquée ou signalée comme spam…) sont comptés à part dans « Refusés » et ne changent pas l'état.
       </p>
 
       <% if @error %>
@@ -34,6 +36,7 @@
             <th>Messages analysés</th>
             <th>Livrés</th>
             <th>Échecs</th>
+            <th>Refusés</th>
             <th>En attente</th>
             <th>Dernier échec</th>
           </thead>
@@ -49,6 +52,7 @@
               <td><%= row.total %></td>
               <td><%= row.delivered %></td>
               <td><%= row.failed %></td>
+              <td><%= row.rejected %></td>
               <td><%= row.pending %></td>
               <td>
                 <% if row.failed.positive? %>
