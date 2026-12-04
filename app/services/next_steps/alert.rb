@@ -5,7 +5,7 @@ module NextSteps
   # - the segments were last computed more than 2 days ago: the segments task
   #   failed or was refused (stale engagement data);
   # - the weekly sends are on, and the Monday of this week ended without any
-  #   send: the 9 o'clock run was skipped (EN-9874, design.md decision 12).
+  #   send: the Monday run was skipped (EN-9874, design.md decision 12).
   module Alert
     PAPOTAGE_HORIZON = 7.days
     SEGMENTS_MAX_AGE = 2.days
