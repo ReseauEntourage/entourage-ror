@@ -20,6 +20,19 @@ module Admin
       load_report Supervision::OpenaiDashboard
     end
 
+    def translations
+      load_report Supervision::TranslationsDashboard
+      @probe = flash[:probe]
+    end
+
+    # A live test of the translation service (an outgoing request, hence not automatic)
+    def translations_probe
+      probe = Supervision::TranslationsDashboard.probe
+
+      redirect_to admin_supervision_translations_path,
+                  flash: { probe: { 'state' => probe.state.to_s, 'message' => probe.message, 'translated' => probe.translated } }
+    end
+
     private
 
     def load_report(dashboard, **options)
