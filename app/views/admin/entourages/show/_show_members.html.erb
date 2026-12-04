@@ -19,9 +19,15 @@
   </div>
 <% end %>
 
+<%= form_tag destroy_many_admin_entourage_users_path(@entourage), method: :delete do %>
+<div style="margin: 10px 0">
+  <%= submit_tag "Désinscrire la sélection", class: "btn btn-danger", data: { confirm: "Êtes vous sûr de vouloir désinscrire les membres sélectionnés ?" } %>
+</div>
+
 <table id="members-list" class="table table-striped">
   <thead>
     <tr>
+      <th style="width: 10px"><input type="checkbox" title="Tout sélectionner" onclick="document.querySelectorAll('input[name=&quot;user_ids[]&quot;]').forEach(function (box) { box.checked = this.checked }, this)"></th>
       <th style="width: 10px"></th>
       <th>Prénom / Nom</th>
       <th></th>
@@ -39,6 +45,7 @@
     <% requests.each do |request| %>
       <% member = request.user %>
       <tr>
+        <td><%= check_box_tag 'user_ids[]', member.id, false, id: "user_ids_#{member.id}" unless member == @entourage.user %></td>
         <td>
           <% if @moderator_read && request.created_at >= @moderator_read.read_at %>
             <span class="unread-circle"></span>
@@ -83,3 +90,4 @@
 
   </tbody>
 </table>
+<% end %>

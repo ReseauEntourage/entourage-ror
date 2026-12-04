@@ -265,6 +265,22 @@ describe Admin::NeighborhoodsController do
     end
   end
 
+  describe 'GET #show_members bulk unsubscribe' do
+    render_views
+
+    let(:neighborhood) { FactoryBot.create(:neighborhood) }
+    let(:man) { create(:public_user) }
+
+    before { create(:join_request, joinable: neighborhood, user: man, status: :accepted) }
+
+    it 'has a bulk unsubscribe form with a checkbox per member except the admin' do
+      get :show_members, params: { id: neighborhood.id }
+      expect(response.body).to include("/neighborhoods/#{neighborhood.id}/users/destroy_many")
+      expect(response.body).to include(%(id="user_ids_#{man.id}"))
+      expect(response.body).not_to include(%(id="user_ids_#{neighborhood.user_id}"))
+    end
+  end
+
   describe 'PUT #join' do
     let(:neighborhood) { FactoryBot.create(:neighborhood) }
 
