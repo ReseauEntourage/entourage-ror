@@ -12,7 +12,7 @@ describe Admin::SuperAdminController do
       )
     end
     let(:result) do
-      MailjetDashboardService::Result.new(rows: [row], since: 3.days.ago, fetched_at: Time.zone.now)
+      MailjetDashboardService::Result.new(rows: [row], fetched_at: Time.zone.now)
     end
 
     context 'as a super admin' do
@@ -25,7 +25,6 @@ describe Admin::SuperAdminController do
 
         expect(response).to have_http_status(:ok)
         expect(assigns(:rows).map(&:name)).to eq ['welcome']
-        expect(assigns(:days)).to eq 3
       end
 
       it 'renders the campaigns with their last failure' do
@@ -45,17 +44,9 @@ describe Admin::SuperAdminController do
       end
 
       it 'passes the refresh request to the service' do
-        expect(MailjetDashboardService).to receive(:call).with(days: 3, refresh: true).and_return(result)
+        expect(MailjetDashboardService).to receive(:call).with(refresh: true).and_return(result)
 
         get :emails, params: { refresh: '1' }
-      end
-
-      it 'reads the requested period, among the allowed ones' do
-        expect(MailjetDashboardService).to receive(:call).with(days: 7, refresh: false).and_return(result)
-        get :emails, params: { days: '7' }
-
-        expect(MailjetDashboardService).to receive(:call).with(days: 3, refresh: false).and_return(result)
-        get :emails, params: { days: '9999' }
       end
 
       it 'shows the error when Mailjet can not be read' do

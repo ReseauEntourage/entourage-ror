@@ -3,16 +3,11 @@
     <div>
       <div class="h1" style="display: flex; align-items: center;">
         <div style="flex-grow: 1">Emails envoyés par la plateforme</div>
-        <%= link_to "Rafraîchir", admin_super_admin_emails_path(refresh: 1, days: @days), class: "btn btn-default" %>
+        <%= link_to "Rafraîchir", admin_super_admin_emails_path(refresh: 1), class: "btn btn-default" %>
       </div>
 
       <p class="text-muted">
-        Source : API Mailjet, <%= @days %> dernier(s) jour(s)<% if @since %> (depuis le <%= l(@since.in_time_zone, format: :short) %>)<% end %>.
-        Période :
-        <% Admin::SuperAdminController::EMAILS_DAYS.each do |days| %>
-          <%= link_to_unless days == @days, "#{days} j", admin_super_admin_emails_path(days: days) %>
-        <% end %>
-        ·
+        Source : API Mailjet, analyse des <%= MailjetDashboardService::MESSAGES_PER_CAMPAIGN %> messages les plus récents de chaque campagne.
         <% if @fetched_at %>Données mises en cache 10 minutes, relevées le <%= l(@fetched_at, format: :short) %>.<% end %>
         Les newsletters et workflows gérés dans Mailjet ne sont pas listés.
       </p>
@@ -27,7 +22,7 @@
       <% if @error %>
         <div class="alert alert-danger">Impossible de lire l'API Mailjet : <%= @error %></div>
       <% elsif @rows.empty? %>
-        <div class="alert alert-warning">Aucun email sur la période.</div>
+        <div class="alert alert-warning">Aucun email trouvé.</div>
       <% else %>
         <table class="custom-table">
           <thead>
@@ -35,7 +30,7 @@
             <th>Campagne</th>
             <th>Dernier envoi</th>
             <th>Dernier envoi : échecs</th>
-            <th>Période : total</th>
+            <th>Messages analysés</th>
             <th>Livrés</th>
             <th>Échecs</th>
             <th>En attente</th>

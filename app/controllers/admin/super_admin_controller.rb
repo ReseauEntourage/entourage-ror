@@ -1,8 +1,6 @@
 module Admin
   class SuperAdminController < Admin::BaseController
     PER_PAGE = 50
-    EMAILS_DAYS = [1, 3, 7, 14].freeze # one request per campaign: the period does not change the time much
-    EMAILS_DAYS_DEFAULT = 3
 
     layout 'admin_large'
 
@@ -28,12 +26,9 @@ module Admin
 
     # Did the emails sent by the platform really leave? (read from the Mailjet API)
     def emails
-      @days = EMAILS_DAYS.include?(params[:days].to_i) ? params[:days].to_i : EMAILS_DAYS_DEFAULT
-
       begin
-        result = MailjetDashboardService.call(days: @days, refresh: params[:refresh] == '1')
+        result = MailjetDashboardService.call(refresh: params[:refresh] == '1')
         @fetched_at = result.fetched_at
-        @since = result.since
         @rows = result.rows
       rescue MailjetDashboardService::Error => e
         @rows = []
