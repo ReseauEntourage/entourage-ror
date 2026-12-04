@@ -8,6 +8,18 @@ module Admin
 
     before_action :authenticate_super_admin!
 
+    # What needs an action, over every other page
+    def overview
+      @report = Supervision::Overview.call
+    end
+
+    # Recomputes the synthesis now, instead of waiting for the snapshot to expire
+    def refresh_overview
+      Supervision::Overview.call(refresh: true)
+
+      redirect_to admin_supervision_overview_path
+    end
+
     def sms
       load_report Supervision::SmsDashboard
     end

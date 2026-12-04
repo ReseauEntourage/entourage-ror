@@ -1,12 +1,13 @@
 # Supervision (super admin)
 
-Pages under `/admin/super_admin/supervision/*` (menu Superadmin > Supervision), one per
+Pages under `/super_admin/supervision/*` of the back-office (menu Superadmin > Supervision, which opens the synthesis), one per
 source that can fail silently. The emails page (`/admin/super_admin/emails`, Mailjet) is the
 model: a service reads the source of truth, summarizes it as ok / warning / error, and the
 page shows the cause. Controller: `Admin::SupervisionController`; services: this folder.
 
 | Page | Service | Source | Cost |
 |---|---|---|---|
+| Synthèse | `Overview` | what is yellow or red on every other page (emails: their daily snapshot) | sum of the pages, kept 5 minutes in Redis |
 | SMS | `SmsDashboard` | `sms_deliveries` | id window, ~30 ms |
 | Push | `PushDashboard` | `rpush_notifications` | partial index for the queue + id window capped at 100k rows, ~90 ms on 1.5M rows |
 | OpenAI | `OpenaiDashboard` | `openai_requests`, `openai_assistants` | id window |
@@ -32,3 +33,17 @@ page shows the cause. Controller: `Admin::SupervisionController`; services: this
 - **Temps de réponse**: measured in the app (`RequestTimings`, subscribed to `process_action.action_controller`). Counts are added in memory and sent to Redis every 10 s by a background thread with its own connection (timeout 1 s): a request never waits for Redis. Percentiles are bucket upper bounds ("p95 ≤ 300 ms"). `DISABLE_REQUEST_TIMINGS=true` switches the measure off. About 300 KB per day in Redis.
 - **Activité**: sessions are not counted (`session_histories` has no index on its date; an index would be needed).
 - **Base de données**: `pg_stat_*` counters are cumulative since the last statistics reset. The slowest queries need the `pg_stat_statements` extension (`CREATE EXTENSION IF NOT EXISTS pg_stat_statements`); without it the page says so.
+
+## When is each indicator computed?
+
+The emails page is a daily snapshot because its source is a slow external API (5 to 10 s). The other
+indicators read the database in a few tens of milliseconds, and most are only useful "now": a stuck
+push queue, a lock, a long query, a failing provider. A daily snapshot would hide for hours a problem
+that appeared, or show one that is already solved. So:
+
+- the pages are computed when opened (bounded queries, see above);
+- the synthesis is computed when opened too, but kept 5 minutes in Redis (`Overview::CACHE_TTL`), so that
+  opening it costs nothing even when the database is struggling, and recomputed by `rake supervision:refresh_overview`
+  (to be scheduled every 10 minutes, it also logs one line per issue, `type=supervision.issue`, for the alerts);
+- what moves slowly (sequences, transaction age, dead tuples, unused indexes, table sizes, yesterday's activity)
+  would be fine daily, but computing it with the rest costs nothing worth saving.
