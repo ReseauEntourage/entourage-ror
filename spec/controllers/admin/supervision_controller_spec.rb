@@ -4,7 +4,7 @@ include AuthHelper
 describe Admin::SupervisionController do
   render_views
 
-  pages = %i(sms push openai translations salesforce)
+  pages = %i(sms push openai translations salesforce activity)
 
   context 'without a super admin' do
     it 'refuses everyone else' do

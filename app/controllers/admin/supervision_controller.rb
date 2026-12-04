@@ -42,6 +42,10 @@ module Admin
       @failures = @failures.page(params[:page]).per(PER_PAGE)
     end
 
+    def activity
+      load_report Supervision::ActivityDashboard
+    end
+
     private
 
     def load_report(dashboard, **options)
