@@ -50,6 +50,7 @@ Rails.application.routes.draw do
         get :translations
         post 'translations/probe', action: :translations_probe, as: :translations_probe
         get :salesforce
+        get :activity
       end
 
       resources :actions, only: [:index] do
