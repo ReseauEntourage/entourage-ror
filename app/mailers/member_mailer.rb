@@ -74,8 +74,12 @@ class MemberMailer < MailjetMailer
                     outings: outings.map { |outing|
                       {
                         name: outing.title,
+                        # the template tests outing.address and outing.image_url:
+                        # Mailjet blocks the message when a key is missing, so always send them
+                        address: outing.event_url.to_s, # papotages are online: the address is the video link
                         date: I18n.l(outing.metadata[:starts_at].to_date, format: :short, locale: user.lang),
                         hour: outing.metadata[:starts_at].strftime('%Hh%M'),
+                        image_url: outing.image_url_with_size(:landscape_url, :medium).to_s,
                         url: outing.share_url,
                         women_only: outing.reserved_female == true
                       }

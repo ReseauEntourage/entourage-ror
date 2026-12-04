@@ -110,8 +110,10 @@ describe MemberMailer, type: :mailer do
         variables: {
           outings: [{
             name: 'Papotage solidaire',
+            address: '',
             date: I18n.l(outing.metadata[:starts_at].to_date, format: :short),
             hour: outing.metadata[:starts_at].strftime('%Hh%M'),
+            image_url: '',
             url: outing.share_url,
             women_only: false
           }]
@@ -125,6 +127,19 @@ describe MemberMailer, type: :mailer do
       it 'includes women_only: true in variables' do
         vars = JSON.parse(mail['X-MJ-Vars'].value)
         expect(vars['outings'].first['women_only']).to eq true
+      end
+    end
+
+    # The Mailjet template tests outing.address and outing.image_url: a missing
+    # key (or a null value) makes Mailjet block the message ("error in template language")
+    context 'when the outing has a video link' do
+      before { outing.update!(event_url: 'https://meet.example.org/papotage') }
+
+      it 'sends it as the address, with image_url as a string' do
+        outing_vars = JSON.parse(mail['X-MJ-Vars'].value)['outings'].first
+
+        expect(outing_vars['address']).to eq 'https://meet.example.org/papotage'
+        expect(outing_vars['image_url']).to be_a(String)
       end
     end
   end
