@@ -4,7 +4,7 @@ include AuthHelper
 describe Admin::SupervisionController do
   render_views
 
-  pages = %i(sms push openai translations salesforce activity)
+  pages = %i(sms push openai translations salesforce activity requests)
 
   context 'without a super admin' do
     it 'refuses everyone else' do
@@ -118,6 +118,17 @@ describe Admin::SupervisionController do
         get :salesforce, params: { type: 'Outing' }
 
         expect(assigns(:failures).map(&:record_type)).to eq ['Outing']
+      end
+    end
+
+    describe 'requests' do
+      it 'shows the measured endpoints' do
+        30.times { Supervision::RequestTimings.record(controller: 'Admin::UsersController', action: 'index', duration: 120, status: 200) }
+        Supervision::RequestTimings.flush!
+
+        get :requests, params: { kind: 'admin' }
+
+        expect(response.body).to include('Admin::UsersController#index', '≤ 200 ms')
       end
     end
 
