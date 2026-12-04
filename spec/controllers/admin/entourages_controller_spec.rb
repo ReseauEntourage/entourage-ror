@@ -143,6 +143,35 @@ describe Admin::EntouragesController do
     end
   end
 
+  describe 'GET #show_members sorting' do
+    render_views
+
+    let(:entourage) { create(:outing) }
+    let(:woman) { create(:public_user, gender: 'female') }
+    let(:man) { create(:public_user, gender: 'male') }
+    let(:unknown) { create(:public_user) }
+
+    before { allow_any_instance_of(SalesforceServices::Outing).to receive(:url).and_return(nil) }
+    before do
+      [man, unknown, woman].each_with_index do |u, i|
+        create(:join_request, joinable: entourage, user: u, status: :accepted).update_column(:accepted_at, i.days.ago)
+      end
+    end
+
+    def position(user) = response.body.index("(##{user.id})")
+
+    it 'sorts by gender, members without gender last' do
+      get :show_members, params: { id: entourage.to_param, sort: 'gender' }
+      expect(position(woman)).to be < position(man)
+      expect(position(man)).to be < position(unknown)
+    end
+
+    it 'sorts by gender descending' do
+      get :show_members, params: { id: entourage.to_param, sort: 'gender', dir: 'desc' }
+      expect(position(man)).to be < position(woman)
+    end
+  end
+
   describe 'GET #show_messages' do
     let(:entourage) { FactoryBot.create(:entourage) }
     before { get :show_messages, params: { id: entourage.to_param } }

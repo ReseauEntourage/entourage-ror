@@ -225,6 +225,46 @@ describe Admin::NeighborhoodsController do
     it { expect(result.content(true)).to eq('foo') }
   end
 
+  describe 'GET #show_members sorting' do
+    let(:neighborhood) { FactoryBot.create(:neighborhood) }
+    let(:woman) { create(:public_user, gender: 'female', goal: 'offer_help') }
+    let(:man) { create(:public_user, gender: 'male', goal: 'ask_for_help') }
+    let(:unknown) { create(:public_user, goal: nil) }
+    let(:ids) { assigns(:requests).map { |r| r.user_id } }
+
+    before do
+      [man, unknown, woman].each_with_index do |u, i|
+        create(:join_request, joinable: neighborhood, user: u, status: :accepted).update_column(:accepted_at, i.days.ago)
+      end
+    end
+
+    it 'lists the most recent members first by default' do
+      get :show_members, params: { id: neighborhood.id }
+      expect(ids - [neighborhood.user_id]).to eq([man.id, unknown.id, woman.id])
+    end
+
+    it 'sorts by gender, members without gender last' do
+      get :show_members, params: { id: neighborhood.id, sort: 'gender' }
+      expect(ids.index(woman.id)).to be < ids.index(man.id)
+      expect(ids.index(man.id)).to be < ids.index(unknown.id)
+    end
+
+    it 'sorts by gender descending' do
+      get :show_members, params: { id: neighborhood.id, sort: 'gender', dir: 'desc' }
+      expect(ids.index(man.id)).to be < ids.index(woman.id)
+    end
+
+    it 'sorts by profile' do
+      get :show_members, params: { id: neighborhood.id, sort: 'profile' }
+      expect(ids.index(man.id)).to be < ids.index(woman.id) # ask_for_help < offer_help
+    end
+
+    it 'ignores an unknown sort' do
+      get :show_members, params: { id: neighborhood.id, sort: 'users.id; drop table users' }
+      expect(response).to be_successful
+    end
+  end
+
   describe 'PUT #join' do
     let(:neighborhood) { FactoryBot.create(:neighborhood) }
 
