@@ -166,9 +166,58 @@ describe Admin::EntouragesController do
       expect(position(man)).to be < position(unknown)
     end
 
+    it 'has a bulk unsubscribe form with a checkbox per member except the creator' do
+      get :show_members, params: { id: entourage.to_param }
+      expect(response.body).to include("/entourages/#{entourage.id}/users/destroy_many")
+      expect(response.body).to include(%(id="user_ids_#{man.id}"))
+      expect(response.body).not_to include(%(id="user_ids_#{entourage.user_id}"))
+    end
+
     it 'sorts by gender descending' do
       get :show_members, params: { id: entourage.to_param, sort: 'gender', dir: 'desc' }
       expect(position(man)).to be < position(woman)
+    end
+  end
+
+  describe 'GET #show_members profile photos' do
+    render_views
+
+    let(:entourage) { create(:outing) }
+
+    before { allow_any_instance_of(SalesforceServices::Outing).to receive(:url).and_return(nil) }
+
+  # Counts the SQL queries of an action, schema and transaction bookkeeping excluded.
+  def count_queries
+    count = 0
+    counter = ->(*, payload) { count += 1 unless %w[SCHEMA TRANSACTION].include?(payload[:name]) || payload[:sql] =~ /\A(BEGIN|COMMIT|SAVEPOINT|RELEASE)/ }
+    ActiveSupport::Notifications.subscribed(counter, 'sql.active_record') { yield }
+    count
+  end
+
+    def join(user)
+      create(:join_request, joinable: entourage, user: user, status: :accepted)
+    end
+
+    it 'shows the profile photo thumbnail next to the gender, only for members who have one' do
+      with_photo = create(:public_user, gender: 'female', avatar_key: 'photo.jpg')
+      without_photo = create(:public_user, gender: 'male')
+      [with_photo, without_photo].each { |user| join(user) }
+
+      get :show_members, params: { id: entourage.to_param }
+
+      expect(response.body.scan('300x300/avatar.jpg').count).to eq 1
+      expect(response.body).to match(%r{<img[^>]*alt="#{with_photo.full_name}"})
+    end
+
+    it 'does not run more queries with more members' do
+      2.times { join(create(:public_user, gender: 'female', avatar_key: 'photo.jpg')) }
+      get :show_members, params: { id: entourage.to_param } # warm up
+      few = count_queries { get :show_members, params: { id: entourage.to_param } }
+
+      6.times { join(create(:public_user, gender: 'male', avatar_key: 'photo.jpg')) }
+      many = count_queries { get :show_members, params: { id: entourage.to_param } }
+
+      expect(many).to eq few
     end
   end
 

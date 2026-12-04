@@ -265,6 +265,62 @@ describe Admin::NeighborhoodsController do
     end
   end
 
+  describe 'GET #show_members bulk unsubscribe' do
+    render_views
+
+    let(:neighborhood) { FactoryBot.create(:neighborhood) }
+    let(:man) { create(:public_user) }
+
+    before { create(:join_request, joinable: neighborhood, user: man, status: :accepted) }
+
+    it 'has a bulk unsubscribe form with a checkbox per member except the admin' do
+      get :show_members, params: { id: neighborhood.id }
+      expect(response.body).to include("/neighborhoods/#{neighborhood.id}/users/destroy_many")
+      expect(response.body).to include(%(id="user_ids_#{man.id}"))
+      expect(response.body).not_to include(%(id="user_ids_#{neighborhood.user_id}"))
+    end
+  end
+
+  describe 'GET #show_members profile photos' do
+    render_views
+
+    let(:neighborhood) { FactoryBot.create(:neighborhood) }
+
+  # Counts the SQL queries of an action, schema and transaction bookkeeping excluded.
+  def count_queries
+    count = 0
+    counter = ->(*, payload) { count += 1 unless %w[SCHEMA TRANSACTION].include?(payload[:name]) || payload[:sql] =~ /\A(BEGIN|COMMIT|SAVEPOINT|RELEASE)/ }
+    ActiveSupport::Notifications.subscribed(counter, 'sql.active_record') { yield }
+    count
+  end
+
+    def join(user)
+      create(:join_request, joinable: neighborhood, user: user, status: :accepted)
+    end
+
+    it 'shows the profile photo thumbnail next to the gender, only for members who have one' do
+      with_photo = create(:public_user, gender: 'female', avatar_key: 'photo.jpg')
+      without_photo = create(:public_user, gender: 'male')
+      [with_photo, without_photo].each { |user| join(user) }
+
+      get :show_members, params: { id: neighborhood.id }
+
+      expect(response.body.scan('300x300/avatar.jpg').count).to eq 1
+      expect(response.body).to match(%r{<img[^>]*alt="#{with_photo.full_name}"})
+    end
+
+    it 'does not run more queries with more members' do
+      2.times { join(create(:public_user, gender: 'female', avatar_key: 'photo.jpg')) }
+      get :show_members, params: { id: neighborhood.id } # warm up
+      few = count_queries { get :show_members, params: { id: neighborhood.id } }
+
+      6.times { join(create(:public_user, gender: 'male', avatar_key: 'photo.jpg')) }
+      many = count_queries { get :show_members, params: { id: neighborhood.id } }
+
+      expect(many).to eq few
+    end
+  end
+
   describe 'PUT #join' do
     let(:neighborhood) { FactoryBot.create(:neighborhood) }
 
