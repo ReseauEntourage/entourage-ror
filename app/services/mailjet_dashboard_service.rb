@@ -8,7 +8,9 @@
 # One row per campaign (the X-Mailjet-Campaign header, i.e. the campaign_name
 # given to MailjetMailer#mailjet_email), analysed on its MESSAGES_PER_CAMPAIGN
 # most recent messages: enough to tell whether the last runs went well, and
-# cheap (one request per campaign). Newsletters and marketing workflows managed
+# cheap (one request per campaign). The result is kept in Redis for a day (shared
+# by the web dynos and by the daily task that recomputes it, see
+# lib/tasks/mailjet_dashboard.rake). Newsletters and marketing workflows managed
 # in Mailjet (campaign names "mj.nl=..." and "wf...") are left out: they are not
 # sent by the platform.
 class MailjetDashboardService
@@ -18,7 +20,10 @@ class MailjetDashboardService
   MESSAGES_PER_CAMPAIGN = 100
   # Requests are made in parallel, a few at a time.
   THREADS = 6
-  CACHE_TTL = 10.minutes
+  # The snapshot is recomputed when older than CACHE_TTL; it stays in Redis twice
+  # as long, so that a late daily task does not leave the page empty.
+  CACHE_TTL = 1.day
+  CACHE_KEY = 'mailjet_dashboard:snapshot:v1'.freeze
   # a run = the messages of a campaign sent within this delay of its latest message
   RUN_WINDOW = 1.hour
 
@@ -41,16 +46,47 @@ class MailjetDashboardService
     end
   end
 
-  Result = Struct.new(:rows, :fetched_at, keyword_init: true)
+  TIME_ATTRIBUTES = %i(last_sent_at last_failure_at).freeze
 
-  def self.call(refresh: false)
-    key = 'mailjet_dashboard:v4'
-    if refresh
-      Rails.cache.delete(key)
-      Rails.cache.delete('mailjet_dashboard:campaigns:v1')
+  Result = Struct.new(:rows, :fetched_at, keyword_init: true) do
+    def to_json(*)
+      { fetched_at: fetched_at, rows: rows.map(&:to_h) }.to_json
     end
 
-    Rails.cache.fetch(key, expires_in: CACHE_TTL) { new.call }
+    def self.from_json(json)
+      data = JSON.parse(json)
+
+      new(
+        fetched_at: Time.zone.parse(data.fetch('fetched_at')),
+        rows: data.fetch('rows').map do |attributes|
+          TIME_ATTRIBUTES.each { |name| attributes[name.to_s] &&= Time.zone.parse(attributes[name.to_s]) }
+          Row.new(**attributes.symbolize_keys)
+        end
+      )
+    end
+  end
+
+  # The snapshot of the last computation, recomputed (and stored) when missing,
+  # older than CACHE_TTL, or when a refresh is requested.
+  def self.call(refresh: false)
+    snapshot = refresh ? nil : read_snapshot
+    return snapshot if snapshot && snapshot.fetched_at > CACHE_TTL.ago
+
+    new.call.tap { |result| write_snapshot(result) }
+  end
+
+  def self.read_snapshot
+    json = $redis.get(CACHE_KEY)
+    json && Result.from_json(json)
+  rescue Redis::BaseError, JSON::ParserError, ArgumentError => e
+    Rails.logger.warn "type=mailjet_dashboard.read_snapshot_failed error=#{e.class}"
+    nil
+  end
+
+  def self.write_snapshot(result)
+    $redis.set(CACHE_KEY, result.to_json, ex: (CACHE_TTL * 2).to_i)
+  rescue Redis::BaseError => e
+    Rails.logger.warn "type=mailjet_dashboard.write_snapshot_failed error=#{e.class}"
   end
 
   def self.marketing?(name)
@@ -69,14 +105,11 @@ class MailjetDashboardService
 
   private
 
-  # { campaign id => campaign name }, platform campaigns only. The list hardly
-  # ever changes: it is kept longer than the rest.
+  # { campaign id => campaign name }, platform campaigns only
   def fetch_campaigns
-    Rails.cache.fetch('mailjet_dashboard:campaigns:v1', expires_in: 1.hour) do
-      get('campaign', IsDeleted: false, Limit: 1000)['Data']
-        .reject { |campaign| self.class.marketing?(campaign['CustomValue']) }
-        .to_h { |campaign| [campaign['ID'], campaign['CustomValue'].presence || "campagne ##{campaign['ID']}"] }
-    end
+    get('campaign', IsDeleted: false, Limit: 1000)['Data']
+      .reject { |campaign| self.class.marketing?(campaign['CustomValue']) }
+      .to_h { |campaign| [campaign['ID'], campaign['CustomValue'].presence || "campagne ##{campaign['ID']}"] }
   end
 
   def fetch_messages(campaign_id)

@@ -27,13 +27,22 @@ module Admin
     # Did the emails sent by the platform really leave? (read from the Mailjet API)
     def emails
       begin
-        result = MailjetDashboardService.call(refresh: params[:refresh] == '1')
+        result = MailjetDashboardService.call
         @fetched_at = result.fetched_at
         @rows = result.rows
       rescue MailjetDashboardService::Error => e
         @rows = []
         @error = e.message
       end
+    end
+
+    # Recomputes the page above now, instead of waiting for the daily snapshot to expire
+    def refresh_emails
+      MailjetDashboardService.call(refresh: true)
+
+      redirect_to admin_super_admin_emails_path
+    rescue MailjetDashboardService::Error => e
+      redirect_to admin_super_admin_emails_path, flash: { error: "Recalcul impossible : #{e.message}" }
     end
 
     private
