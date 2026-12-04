@@ -52,8 +52,12 @@ class MemberMailer < MailjetMailer
                     outings: outings.map { |outing|
                       {
                         name: outing.title,
+                        # the template tests outing.address and outing.image_url:
+                        # Mailjet blocks the message when a key is missing, so always send them
+                        address: outing.event_url.to_s, # first steps are online: the address is the video link
                         date: I18n.l(outing.metadata[:starts_at].to_date, format: :short, locale: user.lang),
                         hour: outing.metadata[:starts_at].strftime('%Hh%M'),
+                        image_url: outing.image_url_with_size(:landscape_url, :medium).to_s,
                         url: outing.share_url,
                         women_only: outing.reserved_female == true
                       }
@@ -105,10 +109,14 @@ class MemberMailer < MailjetMailer
                     outings: papotages.map { |papotage|
                       {
                         name: papotage.title,
+                        # the template tests outing.address, outing.image_url and outing.women_only:
+                        # Mailjet blocks the message when a key is missing, so always send them
+                        address: papotage.event_url.to_s, # papotages are online: the address is the video link
                         date: I18n.l(papotage.metadata[:starts_at].to_date, format: :short, locale: user.lang),
                         hour: papotage.metadata[:starts_at].strftime('%Hh%M'),
-                        image_url: papotage.image_url_with_size(:landscape_url, :medium),
-                        url: papotage.share_url
+                        image_url: papotage.image_url_with_size(:landscape_url, :medium).to_s,
+                        url: papotage.share_url,
+                        women_only: papotage.reserved_female == true
                       }
                     }
                   }
