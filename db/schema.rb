@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[7.1].define(version: 2026_11_06_120100) do
+ActiveRecord::Schema[7.1].define(version: 2026_12_04_120000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_trgm"
   enable_extension "pgcrypto"
@@ -922,6 +922,19 @@ ActiveRecord::Schema[7.1].define(version: 2026_11_06_120100) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.index ["salesforce_id"], name: "index_salesforce_configs_on_salesforce_id"
+  end
+
+  create_table "salesforce_sync_failures", force: :cascade do |t|
+    t.string "record_type", null: false
+    t.integer "record_id", null: false
+    t.string "verb"
+    t.string "error_class"
+    t.text "error_message"
+    t.integer "failures_count", default: 1, null: false
+    t.datetime "first_failed_at", null: false
+    t.datetime "last_failed_at", null: false
+    t.index ["last_failed_at"], name: "index_salesforce_sync_failures_on_last_failed_at"
+    t.index ["record_type", "record_id"], name: "index_salesforce_sync_failures_on_record_type_and_record_id", unique: true
   end
 
   create_table "scheduled_publications", force: :cascade do |t|

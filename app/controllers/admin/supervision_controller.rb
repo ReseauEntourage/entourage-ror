@@ -33,6 +33,15 @@ module Admin
                   flash: { probe: { 'state' => probe.state.to_s, 'message' => probe.message, 'translated' => probe.translated } }
     end
 
+    def salesforce
+      load_report Supervision::SalesforceDashboard
+
+      @type = params[:type].presence
+      @failures = SalesforceSyncFailure.recent
+      @failures = @failures.where(record_type: @type) if @type
+      @failures = @failures.page(params[:page]).per(PER_PAGE)
+    end
+
     private
 
     def load_report(dashboard, **options)

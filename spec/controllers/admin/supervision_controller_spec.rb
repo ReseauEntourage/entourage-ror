@@ -4,7 +4,7 @@ include AuthHelper
 describe Admin::SupervisionController do
   render_views
 
-  pages = %i(sms push openai translations)
+  pages = %i(sms push openai translations salesforce)
 
   context 'without a super admin' do
     it 'refuses everyone else' do
@@ -98,6 +98,26 @@ describe Admin::SupervisionController do
         get :translations
 
         expect(response.body).to include('captcha', 'alert-danger')
+      end
+    end
+
+    describe 'salesforce' do
+      before do
+        SalesforceSyncFailure.record!('User', create(:public_user).id, 'upsert', Restforce::ResponseError.new('INVALID_FIELD: no such column'))
+        SalesforceSyncFailure.record!('Outing', 99_999, 'update', StandardError.new('boom'))
+      end
+
+      it 'lists what could not be synchronized and why' do
+        get :salesforce
+
+        expect(response.body).to include('INVALID_FIELD', 'boom', 'User (1)', 'Outing (1)', 'Restforce::ResponseError')
+        expect(assigns(:failures).size).to eq 2
+      end
+
+      it 'filters by type' do
+        get :salesforce, params: { type: 'Outing' }
+
+        expect(assigns(:failures).map(&:record_type)).to eq ['Outing']
       end
     end
 

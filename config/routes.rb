@@ -49,6 +49,7 @@ Rails.application.routes.draw do
         get :openai
         get :translations
         post 'translations/probe', action: :translations_probe, as: :translations_probe
+        get :salesforce
       end
 
       resources :actions, only: [:index] do
