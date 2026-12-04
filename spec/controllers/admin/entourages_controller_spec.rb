@@ -166,6 +166,13 @@ describe Admin::EntouragesController do
       expect(position(man)).to be < position(unknown)
     end
 
+    it 'has a bulk unsubscribe form with a checkbox per member except the creator' do
+      get :show_members, params: { id: entourage.to_param }
+      expect(response.body).to include("/entourages/#{entourage.id}/users/destroy_many")
+      expect(response.body).to include(%(id="user_ids_#{man.id}"))
+      expect(response.body).not_to include(%(id="user_ids_#{entourage.user_id}"))
+    end
+
     it 'sorts by gender descending' do
       get :show_members, params: { id: entourage.to_param, sort: 'gender', dir: 'desc' }
       expect(position(man)).to be < position(woman)

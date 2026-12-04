@@ -1,8 +1,10 @@
 module Admin
   module Entourages
     class UsersController < Admin::BaseController
+      include Admin::MembersBulkUnjoin
+
       before_action :set_entourage
-      before_action :set_user
+      before_action :set_user, only: [:destroy]
 
       def destroy
         @join_request = JoinRequest.where(user_id: @user.id, joinable: @entourage).first
@@ -22,6 +24,10 @@ module Admin
         else
           redirect_to show_members_admin_entourage_path(@entourage), error: "Le membre n'a pas pu être désinscrit : #{@join_request.errors.full_messages}"
         end
+      end
+
+      def destroy_many
+        unjoin_members(@entourage, show_members_admin_entourage_path(@entourage))
       end
 
       private
