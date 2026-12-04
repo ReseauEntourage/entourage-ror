@@ -1,0 +1,73 @@
+<div class="container">
+  <div class="row">
+    <div>
+      <div class="h1" style="display: flex; align-items: center;">
+        <div style="flex-grow: 1">Emails envoyés par la plateforme</div>
+        <%= link_to "Rafraîchir", admin_super_admin_emails_path(refresh: 1, days: @days), class: "btn btn-default" %>
+      </div>
+
+      <p class="text-muted">
+        Source : API Mailjet, <%= @days %> dernier(s) jour(s)<% if @since %> (depuis le <%= l(@since.in_time_zone, format: :short) %>)<% end %>.
+        Période :
+        <% Admin::SuperAdminController::EMAILS_DAYS.each do |days| %>
+          <%= link_to_unless days == @days, "#{days} j", admin_super_admin_emails_path(days: days) %>
+        <% end %>
+        ·
+        <% if @fetched_at %>Données mises en cache 10 minutes, relevées le <%= l(@fetched_at, format: :short) %>.<% end %>
+        Les newsletters et workflows gérés dans Mailjet ne sont pas listés.
+      </p>
+
+      <p>
+        <span class="label label-success">OK</span> aucun échec lors du dernier envoi ·
+        <span class="label label-warning">Partiel</span> une partie du dernier envoi a échoué ·
+        <span class="label label-danger">Échec</span> la moitié ou plus du dernier envoi a échoué
+        (échec = bloqué par Mailjet ou rebond).
+      </p>
+
+      <% if @error %>
+        <div class="alert alert-danger">Impossible de lire l'API Mailjet : <%= @error %></div>
+      <% elsif @rows.empty? %>
+        <div class="alert alert-warning">Aucun email sur la période.</div>
+      <% else %>
+        <% if @truncated %>
+          <div class="alert alert-warning">Certaines campagnes ont beaucoup de messages : seuls les plus récents sont comptés (lignes marquées « + »).</div>
+        <% end %>
+
+        <table class="custom-table">
+          <thead>
+            <th>État</th>
+            <th>Campagne</th>
+            <th>Dernier envoi</th>
+            <th>Dernier envoi : échecs</th>
+            <th>Période : total</th>
+            <th>Livrés</th>
+            <th>Échecs</th>
+            <th>En attente</th>
+            <th>Dernier échec</th>
+          </thead>
+          <% @rows.each do |row| %>
+            <tr>
+              <td>
+                <% label, css = { ok: ['OK', 'success'], warning: ['Partiel', 'warning'], error: ['Échec', 'danger'] }.fetch(row.state) %>
+                <span class="label label-<%= css %>"><%= label %></span>
+              </td>
+              <td><%= row.name %></td>
+              <td><%= l(row.last_sent_at, format: :short) %></td>
+              <td><%= row.last_run_failed %> / <%= row.last_run_total %></td>
+              <td><%= row.total %><%= '+' if row.truncated %></td>
+              <td><%= row.delivered %><%= '+' if row.truncated %></td>
+              <td><%= row.failed %><%= '+' if row.truncated %></td>
+              <td><%= row.pending %></td>
+              <td>
+                <% if row.failed.positive? %>
+                  <%= l(row.last_failure_at, format: :short) %><br>
+                  <small><%= row.last_failure_reason %></small>
+                <% end %>
+              </td>
+            </tr>
+          <% end %>
+        </table>
+      <% end %>
+    </div>
+  </div>
+</div>

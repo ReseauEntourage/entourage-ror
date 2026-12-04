@@ -38,6 +38,7 @@ Rails.application.routes.draw do
         get '/soliguide', action: :soliguide
         get '/soliguide_show/:id' => :soliguide_show, :as => :soliguide_show
         get '/testings', action: :testings
+        get '/emails', action: :emails
       end
 
       resources :actions, only: [:index] do
