@@ -4,7 +4,7 @@ include AuthHelper
 describe Admin::SupervisionController do
   render_views
 
-  pages = %i(sms push)
+  pages = %i(sms push openai)
 
   context 'without a super admin' do
     it 'refuses everyone else' do
@@ -72,6 +72,18 @@ describe Admin::SupervisionController do
         get :push
 
         expect(response.body).to include('le démon Rpush ne les envoie plus', 'label-danger')
+      end
+    end
+
+    describe 'openai' do
+      it 'shows the errors and the migration hint when nothing works' do
+        OpenaiRequest.insert_all([{ instance_type: 'Entourage', instance_id: 1, module_type: 'matching', status: 'error', error: 'No assistant found', run_ends_at: Time.current, created_at: Time.current, updated_at: Time.current }])
+        create(:openai_assistant, module_type: 'matching', api_key: 'sk-secret')
+
+        get :openai
+
+        expect(response.body).to include('No assistant found', 'API Responses', 'renseignée')
+        expect(response.body).not_to include('sk-secret')
       end
     end
 
