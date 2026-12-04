@@ -7,7 +7,7 @@ describe Admin::SuperAdminController do
   describe 'GET #emails' do
     let(:row) do
       MailjetDashboardService::Row.new(
-        name: 'welcome', total: 2, delivered: 2, failed: 0, pending: 0, last_sent_at: Time.zone.now,
+        name: 'welcome', total: 2, delivered: 2, failed: 0, rejected: 0, pending: 0, last_sent_at: Time.zone.now,
         last_run_total: 2, last_run_failed: 0
       )
     end
@@ -25,6 +25,7 @@ describe Admin::SuperAdminController do
 
         expect(response).to have_http_status(:ok)
         expect(assigns(:rows).map(&:name)).to eq ['welcome']
+        expect(response.body).to include('Refusés')
       end
 
       it 'renders the campaigns with their last failure' do
