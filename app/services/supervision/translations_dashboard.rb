@@ -37,7 +37,8 @@ module Supervision
     Probe = Struct.new(:state, :message, :translated, keyword_init: true)
     Result = Struct.new(
       :state, :sample_size, :sampled_since, :languages, :days, :messages, :queue,
-      :disabled_on_write, :disabled_on_read, :last_complete_at, :notes, keyword_init: true
+      :disabled_on_write, :disabled_on_read, :last_complete_at, :notes,
+      :recent_total, :recent_failed, :recent_incomplete, keyword_init: true
     )
 
     def self.call(now: Time.zone.now)
@@ -84,7 +85,11 @@ module Supervision
           disabled_on_write: Translation.disable_on_write?,
           disabled_on_read: Translation.disable_on_read?,
           last_complete_at: rows.find { |row| row[:status] == :complete }&.fetch(:at),
-          notes: []
+          notes: [],
+          # the translations the state is judged on: empty, and empty or partial
+          recent_total: recent(rows).size,
+          recent_failed: recent(rows).count { |row| row[:status] == :failed },
+          recent_incomplete: recent(rows).count { |row| row[:status] != :complete }
         )
       end
     end
@@ -145,12 +150,16 @@ module Supervision
       nil # Redis unreachable: the queue is simply not shown
     end
 
+    def recent(rows)
+      rows.reject { |row| row[:status] == :nothing }.first(STATE_SAMPLE)
+    end
+
     # :error when half of the latest translations or more are empty, :warning when
     # some are empty or missing or when the queue is late, :idle when disabled
     def state(rows, messages, queue)
       return :idle if Translation.disable_on_write?
 
-      recent = rows.reject { |row| row[:status] == :nothing }.first(STATE_SAMPLE)
+      recent = recent(rows)
       return :warning if recent.empty?
 
       failed = recent.count { |row| row[:status] == :failed }
