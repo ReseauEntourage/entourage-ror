@@ -88,13 +88,38 @@ describe MemberMailer, type: :mailer do
         variables: {
           outings: [{
             name: 'Session premiers pas',
+            address: '',
             date: I18n.l(outing.metadata[:starts_at].to_date, format: :short),
             hour: outing.metadata[:starts_at].strftime('%Hh%M'),
+            image_url: '',
             url: outing.share_url,
             women_only: false
           }]
         }
       }
+    end
+  end
+
+  describe 'template keys required by Mailjet' do
+    # Mailjet blocks a message ("error in template language") when the template
+    # tests a key that the variables do not define, so these must always be sent.
+    let(:keys) { %w(address image_url) }
+
+    it 'sends address and image_url as strings in first_steps_invitation' do
+      create(:outing, :outing_class, online: true, title: 'Session premiers pas', sf_category: :welcome_entourage_local, event_url: 'https://meet.example.org/a')
+      outing_vars = JSON.parse(MemberMailer.first_steps_invitation(user)['X-MJ-Vars'].value)['outings'].first
+
+      expect(outing_vars['address']).to eq 'https://meet.example.org/a'
+      expect(keys.map { |k| outing_vars[k] }).to all(be_a(String))
+    end
+
+    it 'sends address, image_url and women_only in first_steps_papotages_invitation' do
+      papotage = create(:outing, :outing_class, online: true, title: 'Papotage du mardi', event_url: 'https://meet.example.org/b', reserved_female: true)
+      outing_vars = JSON.parse(MemberMailer.first_steps_papotages_invitation(user, [papotage])['X-MJ-Vars'].value)['outings'].first
+
+      expect(outing_vars['address']).to eq 'https://meet.example.org/b'
+      expect(outing_vars['women_only']).to eq true
+      expect(keys.map { |k| outing_vars[k] }).to all(be_a(String))
     end
   end
 
@@ -258,10 +283,12 @@ describe MemberMailer, type: :mailer do
           outings_url: Entourage.share_url(:outings),
           outings: [{
             name: 'Papotage du mardi',
+            address: '',
             date: I18n.l(papotage.metadata[:starts_at].to_date, format: :short),
             hour: papotage.metadata[:starts_at].strftime('%Hh%M'),
-            image_url: nil,
-            url: papotage.share_url
+            image_url: '',
+            url: papotage.share_url,
+            women_only: false
           }]
         }
       }
