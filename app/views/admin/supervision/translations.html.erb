@@ -1,0 +1,50 @@
+<div class="container"><div class="row"><div>
+  <%= render 'admin/supervision/nav' %>
+  <%= sv_header 'Traductions', @report, intro: "Les traductions passent par une page web de traduction interrogée sans API : si le service refuse (captcha, quota, page modifiée), l'échec est avalé et la traduction est enregistrée vide, sans erreur ni nouvelle tentative. Cette page lit donc le résultat." %>
+
+  <div class="well">
+    <%= button_to 'Tester le service maintenant', admin_supervision_translations_probe_path, method: :post, class: 'btn btn-default',
+          data: { disable_with: 'Test en cours…' }, form: { style: 'display: inline-block' } %>
+    <span class="text-muted">Envoie « <%= Supervision::TranslationsDashboard::PROBE_TEXT %> » (fr → en) au service, comme le fait l'application.</span>
+    <% if @probe %>
+      <div class="alert alert-<%= @probe['state'] == 'ok' ? 'success' : 'danger' %>" style="margin: 10px 0 0">
+        <%= @probe['message'] %> <% if @probe['translated'] %>Réponse : « <%= @probe['translated'] %> ».<% end %>
+      </div>
+    <% end %>
+  </div>
+
+  <% if @error %>
+    <div class="alert alert-danger"><%= @error %></div>
+  <% else %>
+    <% if @report.disabled_on_write %>
+      <div class="alert alert-warning">DISABLE_TRANSLATIONS_ON_WRITE est actif : plus aucune traduction n'est créée.</div>
+    <% end %>
+    <% if @report.disabled_on_read %>
+      <div class="alert alert-warning">DISABLE_TRANSLATIONS_ON_READ est actif : les traductions existantes ne sont pas servies.</div>
+    <% end %>
+
+    <p>
+      Dernière traduction complète : <strong><%= sv_time @report.last_complete_at %></strong>.
+      <% if @report.queue %>File d'attente des traductions : <strong><%= @report.queue.size %></strong> tâche(s), retard <%= sv_duration @report.queue.latency %>.<% end %>
+      Messages des dernières 24 h sans aucune traduction : <strong><%= @report.messages.missing %></strong> sur <%= @report.messages.total %> examinés.
+    </p>
+
+    <h3>Les <%= @report.sample_size %> dernières traductions, par langue</h3>
+    <p class="text-muted">Part des champs (message, titre, description…) réellement traduits dans chaque langue. La langue d'origine est comptée à 100 %.</p>
+    <table class="custom-table">
+      <thead><th>Langue</th><th>Champs attendus</th><th>Champs traduits</th><th>Taux</th></thead>
+      <% @report.languages.each do |language| %>
+        <tr><td><%= language.lang %></td><td><%= language.expected %></td><td><%= language.translated %></td><td><%= language.rate ? "#{language.rate} %" : '—' %></td></tr>
+      <% end %>
+    </table>
+
+    <h3>Par jour</h3>
+    <table class="custom-table">
+      <thead><th>Jour</th><th>Traductions</th><th>Totalement vides</th><th>Partielles</th></thead>
+      <% @report.days.each do |day| %>
+        <tr><td><%= l day.date, format: :long %></td><td><%= day.total %></td><td><%= day.failed %></td><td><%= day.partial %></td></tr>
+      <% end %>
+    </table>
+    <p class="text-muted">Totalement vide : aucune langue n'a reçu de texte (signature d'un service en panne). L'état se juge sur les <%= Supervision::TranslationsDashboard::STATE_SAMPLE %> dernières traductions.</p>
+  <% end %>
+</div></div></div>

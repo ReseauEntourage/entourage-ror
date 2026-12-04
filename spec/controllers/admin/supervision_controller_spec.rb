@@ -4,7 +4,7 @@ include AuthHelper
 describe Admin::SupervisionController do
   render_views
 
-  pages = %i(sms push openai)
+  pages = %i(sms push openai translations)
 
   context 'without a super admin' do
     it 'refuses everyone else' do
@@ -84,6 +84,20 @@ describe Admin::SupervisionController do
 
         expect(response.body).to include('No assistant found', 'API Responses', 'renseignée')
         expect(response.body).not_to include('sk-secret')
+      end
+    end
+
+    describe 'translations' do
+      it 'tests the service on demand, then shows the answer' do
+        stub_request(:get, 'https://translate.google.com/m?q=Bonjour&sl=fr&tl=en').to_return(status: 429, body: 'captcha')
+
+        post :translations_probe
+
+        expect(response).to redirect_to(admin_supervision_translations_path)
+
+        get :translations
+
+        expect(response.body).to include('captcha', 'alert-danger')
       end
     end
 
