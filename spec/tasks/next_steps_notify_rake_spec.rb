@@ -1,7 +1,8 @@
 require 'rails_helper'
 require 'rake'
 
-# Decision 1 (7.2): an hourly task, active on Monday at 9, Paris time
+# Decision 1 (7.2, 7.3): a daily task at 08:00 UTC, active on Monday between 9:00
+# and 10:59, Paris time (9 in winter, 10 in summer)
 describe 'next_steps:notify' do
   include ActiveSupport::Testing::TimeHelpers
 
@@ -38,27 +39,40 @@ describe 'next_steps:notify' do
     expect(enqueued).to be_empty
   end
 
-  it 'enqueues nothing on another day, nor on Monday before 9 or from 10' do
+  it 'enqueues nothing on another day, nor on Monday before 9 or from 11' do
     run_at(winter_monday + 1.day)
     run_at(winter_monday - 1.minute)
-    run_at(winter_monday + 1.hour)
+    run_at(winter_monday + 2.hours)
 
     expect(enqueued).to be_empty
   end
 
-  it 'enqueues the eligible users on Monday from 9:00 to 9:59, Paris time, in winter' do
-    run_at(winter_monday + 59.minutes)
+  it 'enqueues the eligible users on Monday from 9:00 to 10:59, Paris time, in winter' do
+    run_at(winter_monday)
+    run_at(winter_monday + 119.minutes)
 
-    expect(enqueued).to eq([[user.id, '2026-11-30']])
+    expect(enqueued).to eq([[user.id, '2026-11-30'], [user.id, '2026-11-30']])
   end
 
-  it 'enqueues them at 9 Paris time in summer too' do
+  it 'enqueues them from 9:00 to 10:59 Paris time in summer too' do
     user.update_column(:last_sign_in_at, summer_monday - 10.days)
 
     run_at(summer_monday - 1.minute)
+    run_at(summer_monday + 2.hours)
     expect(enqueued).to be_empty
 
     run_at(summer_monday)
+    expect(enqueued).to eq([[user.id, '2026-06-01']])
+  end
+
+  it 'enqueues at the daily 08:00 UTC run: 9 Paris time in winter, 10 in summer' do
+    run_at(Time.utc(2026, 11, 30, 8))
+    expect(enqueued).to eq([[user.id, '2026-11-30']])
+
+    enqueued.clear
+    user.update_column(:last_sign_in_at, summer_monday - 10.days)
+
+    run_at(Time.utc(2026, 6, 1, 8))
     expect(enqueued).to eq([[user.id, '2026-06-01']])
   end
 

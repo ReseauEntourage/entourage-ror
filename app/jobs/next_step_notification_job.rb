@@ -1,7 +1,7 @@
 require Rails.root.join('lib/tasks/outing_tasks').to_s
 
 # The weekly sends of one user (EN-9874, EN-9875; design.md, decision 3),
-# enqueued by `rake next_steps:notify` on Monday at 9 (Paris time):
+# enqueued by `rake next_steps:notify` on Monday morning, 9 or 10 (Paris time):
 # 1. eligibility checked again, it may have changed since the enqueue;
 # 2. channels known before the engine runs: no channel, the planning only;
 # 3. the hero set by NextSteps::Current#call, so that the card of the app

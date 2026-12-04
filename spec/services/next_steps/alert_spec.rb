@@ -31,7 +31,7 @@ RSpec.describe NextSteps::Alert do
     expect(Sentry).to have_received(:capture_message).once
   end
 
-  # 9.2: a skipped 9 o'clock run
+  # 9.2: a skipped Monday run
   describe 'weekly sends' do
     let(:tuesday) { Time.zone.parse('2026-12-01 08:00 Europe/Paris') }
 

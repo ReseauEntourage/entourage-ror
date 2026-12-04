@@ -1,16 +1,17 @@
 module NextSteps
   module Notifications
-    # The weekly wave (design.md, decision 1), run every hour by
-    # `rake next_steps:notify` (Heroku Scheduler only knows UTC: a daily task
-    # would run at 9 in winter and 10 in summer). Only the Monday 9 o'clock
-    # run, Paris time, acts: no catching up. It enqueues one
+    # The weekly wave (design.md, decision 1), run once a day by
+    # `rake next_steps:notify` (Heroku Scheduler, 08:00 UTC: Heroku only knows
+    # UTC, so the run is at 9 Paris time in winter and 10 in summer, an hour of
+    # difference the team accepts). Only the Monday run between 9:00 and 10:59,
+    # Paris time, acts: no catching up. It enqueues one
     # NextStepNotificationJob per eligible user without a row this week. No
     # lock: a second run the same Monday enqueues useless jobs for the users
     # who have no row yet, but the jobs are idempotent (unique row per user,
     # channel and week): no send is doubled.
     module Weekly
       TIME_ZONE = 'Europe/Paris'.freeze
-      SEND_HOUR = 9
+      SEND_HOURS = (9..10).freeze
 
       class << self
         # @return [Integer] the users enqueued
@@ -33,7 +34,7 @@ module NextSteps
         def send_time? now
           local = now.in_time_zone(TIME_ZONE)
 
-          local.monday? && local.hour == SEND_HOUR
+          local.monday? && SEND_HOURS.cover?(local.hour)
         end
 
         # DRY_RUN: whatever the hour and the flag, enqueues nothing and runs
