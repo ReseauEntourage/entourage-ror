@@ -64,6 +64,21 @@ namespace :onboarding_sequence do
     Onboarding::EmailerService.deliver_papotages_invitation_j7_email
   end
 
+  desc 'One-off: resend the invitations blocked by a Mailjet template error. ' \
+       'CAMPAIGN=papotages_invitation_j7|first_steps_invitation SINCE=<time> BEFORE=<time> [APPLY=1] (dry run without APPLY)'
+  task resend_blocked_invitations: :environment do
+    report = Onboarding::BlockedInvitationsResender.new(
+      campaign: ENV.fetch('CAMPAIGN'),
+      since: Time.zone.parse(ENV.fetch('SINCE')),
+      before: Time.zone.parse(ENV.fetch('BEFORE')),
+      dry_run: ENV['APPLY'] != '1'
+    ).call
+
+    puts "type=blocked_invitations_resender.#{ENV['APPLY'] == '1' ? 'applied' : 'dry_run'} campaign=#{ENV['CAMPAIGN']} " \
+         "candidates=#{report.candidates} resendable=#{report.resendable} resent=#{report.resent} " \
+         "not_sent=#{report.not_sent} errors=#{report.errors} skipped=#{report.skipped.to_h}"
+  end
+
   desc 'Persist the removal of the expired welcome journeys (daily, Heroku Scheduler)'
   task remove_expired_journeys: :environment do
     RemoveExpiredOnboardingJourneysJob.perform_now
