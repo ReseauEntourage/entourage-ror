@@ -71,7 +71,7 @@ RSpec.describe Api::V1::BaseController, type: :controller do
     before { get :ping_db, params: { token: user.token } }
 
     it { expect(response.status).to eq 200 }
-    it { expect(JSON.parse(response.body)).to have_key 'count' }
+    it { expect(JSON.parse(response.body)).to eq 'status' => 'ok' }
   end
 
   describe 'ensure_community!' do
