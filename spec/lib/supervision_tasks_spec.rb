@@ -24,7 +24,8 @@ describe 'supervision:refresh_overview' do
       ]
     )
     expect(Supervision::Overview).to receive(:call).with(refresh: true).and_return(result)
+    expect(Supervision::SlackAlert).to receive(:call).with(result).and_return(:sent)
 
-    expect { subject }.to output(/errors=1 warnings=1.*source=sms state=error.*source=base-de-donnees state=warning label=base-de-donnees-lignes-mortes/m).to_stdout
+    expect { subject }.to output(/errors=1 warnings=1.*source=sms state=error.*source=base-de-donnees state=warning label=base-de-donnees-lignes-mortes.*type=supervision.alert result=sent/m).to_stdout
   end
 end
