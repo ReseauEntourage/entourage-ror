@@ -1,0 +1,52 @@
+<div class="container"><div class="row"><div>
+  <%= render 'admin/supervision/nav' %>
+  <%= sv_header 'OpenAI', @report, intro: "Source : table openai_requests (mise en correspondance des actions, détection de contenus offensants), 7 derniers jours. Une requête n'est jamais rejouée : un échec reste un échec, et une requête sans résultat depuis plus de #{Supervision::OpenaiDashboard::STUCK_AFTER.inspect} est « bloquée » (le job a échoué avant de démarrer, par exemple faute de configuration)." %>
+
+  <% if @error %>
+    <div class="alert alert-danger"><%= @error %></div>
+  <% else %>
+    <% if @report.state == :error %>
+      <div class="alert alert-danger">
+        Aucune requête n'aboutit (ou presque). Si les erreurs ci-dessous parlent de threads, d'assistants ou de runs introuvables, l'API Assistants d'OpenAI n'est plus disponible :
+        il faut migrer vers l'API Responses.
+      </div>
+    <% end %>
+
+    <% if @report.lines.empty? %>
+      <div class="alert alert-info">Aucune requête OpenAI sur les 7 derniers jours.</div>
+    <% else %>
+      <table class="custom-table">
+        <thead><th>État</th><th>Module</th><th>Requêtes</th><th>Réussies</th><th>Échecs</th><th>Bloquées</th><th>Dernière requête</th><th>Dernière réussite</th><th>Dernier échec</th></thead>
+        <% @report.lines.each do |line| %>
+          <tr>
+            <td><%= render 'admin/supervision/state', state: line.state %></td><td><%= line.module_type %></td><td><%= line.total %></td>
+            <td><%= line.success %></td><td><%= line.error %></td><td><%= line.stuck %></td>
+            <td><%= sv_time line.last_request_at %></td><td><%= line.last_success_at ? sv_time(line.last_success_at) : 'jamais' %></td><td><%= sv_time line.last_error_at %></td>
+          </tr>
+        <% end %>
+      </table>
+    <% end %>
+
+    <% if @report.errors.any? %>
+      <h3>Erreurs les plus fréquentes</h3>
+      <table class="custom-table">
+        <thead><th>Module</th><th>Erreur</th><th>Nombre</th><th>Dernière</th></thead>
+        <% @report.errors.each do |error| %>
+          <tr><td><%= error.module_type %></td><td><%= error.message %></td><td><%= error.count %></td><td><%= sv_time error.last_at %></td></tr>
+        <% end %>
+      </table>
+    <% end %>
+
+    <h3>Configuration des assistants</h3>
+    <table class="custom-table">
+      <thead><th>Module</th><th>Assistant</th><th>Clé d'API</th><th>Modifiée le</th></thead>
+      <% @report.assistants.each do |assistant| %>
+        <tr>
+          <td><%= assistant.module_type %></td><td><%= assistant.assistant_id %></td>
+          <td><%= assistant.api_key_present ? 'renseignée' : 'manquante' %></td><td><%= sv_time assistant.updated_at %></td>
+        </tr>
+      <% end %>
+    </table>
+    <p class="text-muted"><%= link_to 'Détail des requêtes', admin_openai_requests_path %> · <%= link_to 'Assistants', admin_openai_assistants_path %></p>
+  <% end %>
+</div></div></div>
