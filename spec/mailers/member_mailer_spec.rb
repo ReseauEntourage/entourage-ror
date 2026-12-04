@@ -123,6 +123,34 @@ describe MemberMailer, type: :mailer do
     end
   end
 
+  describe '#action_follow_up_day_15' do
+    # The Mailjet template (452754) reads {{var:entourage_title}} in its subject and
+    # preview, and {{var:action.title}} / {{var:action.url}} in its body: the keys
+    # below must stay in the variables, or Mailjet blocks the message
+    # ("error in template language"). A bare {{action.title}} in the template can
+    # never be resolved, whatever is sent: it must be prefixed with var:.
+    let(:action) { create(:contribution, user: user, title: 'Cours de français') }
+    let(:mail) { MemberMailer.action_follow_up_day_15(action) }
+    let(:vars) { JSON.parse(mail['X-MJ-Vars'].value) }
+
+    it 'uses the follow-up template and campaign' do
+      expect(mail['X-MJ-TemplateID'].value).to eq '452754'
+      expect(mail['X-Mailjet-Campaign'].value).to eq 'action_suivi_j_10'
+    end
+
+    it 'sends the action as entourage_title / entourage_share_url and as an action hash' do
+      expect(vars).to include(
+        'entourage_title' => 'Cours de français',
+        'entourage_share_url' => action.share_url,
+        'action' => { 'title' => 'Cours de français', 'url' => action.share_url }
+      )
+    end
+
+    it 'is sent to the author of the action' do
+      expect(mail.to).to eq [user.email]
+    end
+  end
+
   describe '#papotages_invitation_j7' do
     let(:mail) { MemberMailer.papotages_invitation_j7(user) }
     let!(:outing) { create(:outing, :outing_class, online: true, title: 'Papotage solidaire') }
