@@ -23,7 +23,7 @@ class MailjetDashboardService
   # The snapshot is recomputed when older than CACHE_TTL; it stays in Redis twice
   # as long, so that a late daily task does not leave the page empty.
   CACHE_TTL = 1.day
-  CACHE_KEY = 'mailjet_dashboard:snapshot:v1'.freeze
+  CACHE_KEY = 'mailjet_dashboard:snapshot:v2'.freeze
   # a run = the messages of a campaign sent within this delay of its latest message
   RUN_WINDOW = 1.hour
 
@@ -31,10 +31,21 @@ class MailjetDashboardService
   FAILED_STATUSES = %w(blocked bounce hardbounced softbounced).freeze
   PENDING_STATUSES = %w(queued deferred unknown).freeze
 
+  # Mailjet message states (GET /messagestate) that the platform can fix: the
+  # message was refused because of its template, not because of its recipient.
+  # Only these make a campaign "failing": the other blocks and bounces (unknown
+  # or full mailbox, typo in the domain, address already blocked or reported as
+  # spam...) happen every week for a few addresses and would keep every
+  # campaign in a permanent warning, hiding the real problems.
+  TEMPLATE_STATE_IDS = [
+    17, # bad or empty template
+    18  # error in template language
+  ].freeze
+
   MARKETING_NAME = /\A(mj\.nl=|wf\d+)/.freeze
 
   Row = Struct.new(
-    :name, :total, :delivered, :failed, :pending, :last_sent_at,
+    :name, :total, :delivered, :failed, :rejected, :pending, :last_sent_at,
     :last_run_total, :last_run_failed, :last_failure_at, :last_failure_id, :last_failure_reason,
     keyword_init: true
   ) do
@@ -124,14 +135,16 @@ class MailjetDashboardService
     last_at = messages.last['At']
     run = messages.select { |message| message['At'] >= last_at - RUN_WINDOW }
     failures = messages.select { |message| failed?(message) }
+    rejected = messages.count { |message| rejected?(message) }
     pending = messages.count { |message| PENDING_STATUSES.include?(message['Status']) }
     last_failure = failures.last
 
     Row.new(
       name: name,
       total: messages.size,
-      delivered: messages.size - failures.size - pending,
+      delivered: messages.size - failures.size - rejected - pending,
       failed: failures.size,
+      rejected: rejected,
       pending: pending,
       last_sent_at: last_at,
       last_run_total: run.size,
@@ -141,8 +154,14 @@ class MailjetDashboardService
     )
   end
 
+  # blocked because of the template
   def failed?(message)
-    FAILED_STATUSES.include?(message['Status'])
+    FAILED_STATUSES.include?(message['Status']) && TEMPLATE_STATE_IDS.include?(message['StateID'])
+  end
+
+  # blocked or bounced for a reason that does not depend on the platform
+  def rejected?(message)
+    FAILED_STATUSES.include?(message['Status']) && !failed?(message)
   end
 
   def state_rank(state)
