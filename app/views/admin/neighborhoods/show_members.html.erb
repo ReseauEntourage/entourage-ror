@@ -36,8 +36,8 @@
     <table class="table">
       <th>Id</th>
       <th>Nom</th>
-      <th>Genre</th>
-      <th>Profil</th>
+      <th><%= members_sort_link 'Genre', :gender %></th>
+      <th><%= members_sort_link 'Profil', :profile %></th>
       <th>Date d'adhésion</th>
       <th></th>
       <% @requests.each do |request| %>

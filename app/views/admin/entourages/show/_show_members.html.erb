@@ -2,8 +2,12 @@
   unread = @requests.find_all { |r| @moderator_read && r.created_at >= @moderator_read.read_at }
 
   # outings: first to join on top
-  requests = @requests.sort_by(&:accepted_at)
-  requests = requests.reverse unless @entourage.outing?
+  if @members_sorted
+    requests = @requests
+  else
+    requests = @requests.sort_by(&:accepted_at)
+    requests = requests.reverse unless @entourage.outing?
+  end
 %>
 
 <h3>Participants <span class="badge"><%= @requests.count %><span></h3>
@@ -24,8 +28,8 @@
       <% if @entourage.outing? %>
         <th>Téléphone</th>
       <% end %>
-      <th>Genre</th>
-      <th>Profil</th>
+      <th><%= members_sort_link 'Genre', :gender %></th>
+      <th><%= members_sort_link 'Profil', :profile %></th>
       <th>Date d'adhésion</th>
       <th></th>
     </tr>
