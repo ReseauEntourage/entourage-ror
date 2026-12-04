@@ -4,8 +4,12 @@ describe MailjetDashboardService do
   let(:api) { 'https://api.mailjet.com/v3/REST' }
   let(:now) { Time.zone.parse('2026-12-04 12:30:00 UTC') }
 
-  def message(id, status, at)
-    { 'ID' => id, 'Status' => status, 'ArrivedAt' => at }
+  def counters(at, sent: 0, blocked: 0, hardbounced: 0, deferred: 0)
+    {
+      'Timeslice' => at, 'Total' => sent + blocked + hardbounced + deferred,
+      'MessageSentCount' => sent, 'MessageBlockedCount' => blocked,
+      'MessageHardBouncedCount' => hardbounced, 'MessageDeferredCount' => deferred
+    }
   end
 
   def stub_campaigns(campaigns)
@@ -14,13 +18,12 @@ describe MailjetDashboardService do
       .to_return(body: { 'Data' => data }.to_json)
   end
 
-  # pages: the messages of each page of the campaign, in order (the API answers
-  # an empty page after the last one)
-  def stub_messages(campaign_id, *pages)
-    5.times do |page|
-      stub_request(:get, "#{api}/message")
-        .with(query: hash_including('CampaignID' => campaign_id.to_s, 'Offset' => (page * 1000).to_s, 'Limit' => '1000'))
-        .to_return(body: { 'Data' => pages[page] || [] }.to_json)
+  # days: daily counters over the period, hours: hourly counters of the last days
+  def stub_counters(campaign_id, days:, hours: [])
+    { 'Day' => days, 'Hour' => hours }.each do |resolution, data|
+      stub_request(:get, "#{api}/statcounters")
+        .with(query: hash_including('SourceId' => campaign_id.to_s, 'CounterResolution' => resolution, 'CounterSource' => 'Campaign'))
+        .to_return(body: { 'Data' => data }.to_json)
     end
   end
 
@@ -36,14 +39,15 @@ describe MailjetDashboardService do
 
     context 'when the last run of a campaign was blocked by a template error' do
       before do
-        stub_campaigns(10 => 'papotages_invitation_j7', 11 => 'welcome', 12 => 'no_message_in_the_period')
-        stub_messages(10, [
-          message(1, 'sent', '2026-12-03T12:00:10Z'),
-          message(2, 'blocked', '2026-12-04T12:00:17Z'),
-          message(3, 'blocked', '2026-12-04T12:00:18Z')
-        ])
-        stub_messages(11, [message(4, 'opened', '2026-12-04T09:00:00Z'), message(5, 'sent', '2026-12-04T09:00:01Z')])
-        stub_messages(12, [])
+        stub_campaigns(10 => 'papotages_invitation_j7', 11 => 'welcome', 12 => 'no_activity_in_the_period')
+        stub_counters(10,
+          days: [counters('2026-12-03T00:00:00Z', sent: 1), counters('2026-12-04T00:00:00Z', blocked: 30)],
+          hours: [counters('2026-12-03T12:00:00Z', sent: 1), counters('2026-12-04T12:00:00Z', blocked: 30)])
+        stub_counters(11, days: [counters('2026-12-04T00:00:00Z', sent: 2)], hours: [counters('2026-12-04T09:00:00Z', sent: 2)])
+        stub_counters(12, days: [])
+        stub_request(:get, "#{api}/message")
+          .with(query: hash_including('CampaignID' => '10', 'MessageStatus' => 'blocked', 'Limit' => '1'))
+          .to_return(body: { 'Data' => [{ 'ID' => 3, 'ArrivedAt' => '2026-12-04T12:00:18Z' }] }.to_json)
         stub_request(:get, "#{api}/messagehistory/3").to_return(body: { 'Data' => [{
           'EventType' => 'blocked',
           'State' => 'error in template language',
@@ -53,15 +57,15 @@ describe MailjetDashboardService do
 
       it 'has one row per campaign that sent something, failing campaigns first' do
         expect(result.rows.map(&:name)).to eq %w(papotages_invitation_j7 welcome)
-        expect(result.truncated).to eq false
       end
 
       it 'flags the campaign whose last run failed, with the reason given by Mailjet' do
         row = result.rows.first
 
         expect(row.state).to eq :error
-        expect([row.total, row.delivered, row.failed]).to eq [3, 1, 2]
-        expect([row.last_run_total, row.last_run_failed]).to eq [2, 2]
+        expect([row.total, row.delivered, row.failed]).to eq [31, 1, 30]
+        expect([row.last_run_total, row.last_run_failed]).to eq [30, 30]
+        expect(row.last_sent_at).to eq Time.zone.parse('2026-12-04T12:00:00Z')
         expect(row.last_failure_at).to eq Time.zone.parse('2026-12-04T12:00:18Z')
         expect(row.last_failure_reason).to eq 'error in template language: A template language occurred: Variable or function not defined (outing.address).'
       end
@@ -78,20 +82,22 @@ describe MailjetDashboardService do
     context 'when the campaigns include the newsletters and workflows managed in Mailjet' do
       before do
         stub_campaigns(10 => 'welcome', 11 => 'mj.nl=5876614', 12 => 'wf190570-b8-04 - NT - OB - Leads 2026')
-        stub_messages(10, [message(1, 'sent', '2026-12-04T09:00:00Z')])
+        stub_counters(10, days: [counters('2026-12-04T00:00:00Z', sent: 1)], hours: [counters('2026-12-04T09:00:00Z', sent: 1)])
       end
 
       it 'does not read them' do
         expect(result.rows.map(&:name)).to eq ['welcome']
-        expect(a_request(:get, "#{api}/message").with(query: hash_including('CampaignID' => '11'))).not_to have_been_made
+        expect(a_request(:get, "#{api}/statcounters").with(query: hash_including('SourceId' => '11'))).not_to have_been_made
       end
     end
 
     context 'when only a past run failed' do
       before do
         stub_campaigns(10 => 'welcome')
-        stub_messages(10, [message(1, 'blocked', '2026-12-01T12:00:00Z'), message(2, 'sent', '2026-12-04T12:00:00Z')])
-        stub_request(:get, "#{api}/messagehistory/1").to_return(body: { 'Data' => [] }.to_json)
+        stub_counters(10,
+          days: [counters('2026-12-01T00:00:00Z', blocked: 1), counters('2026-12-04T00:00:00Z', sent: 5)],
+          hours: [counters('2026-12-04T12:00:00Z', sent: 5)])
+        stub_request(:get, "#{api}/message").with(query: hash_including('CampaignID' => '10')).to_return(body: { 'Data' => [] }.to_json)
       end
 
       it 'is ok, but still counts the failure' do
@@ -99,48 +105,40 @@ describe MailjetDashboardService do
 
         expect(row.state).to eq :ok
         expect(row.failed).to eq 1
+        expect(row.last_failure_reason).to be_nil
       end
     end
 
     context 'when a run partly failed' do
       before do
         stub_campaigns(10 => 'welcome')
-        stub_messages(10, [
-          message(1, 'sent', '2026-12-04T12:00:00Z'),
-          message(2, 'sent', '2026-12-04T12:00:01Z'),
-          message(3, 'hardbounced', '2026-12-04T12:00:02Z')
-        ])
-        stub_request(:get, "#{api}/messagehistory/3").to_return(body: { 'Data' => [] }.to_json)
+        stub_counters(10, days: [counters('2026-12-04T00:00:00Z', sent: 2, hardbounced: 1)], hours: [counters('2026-12-04T12:00:00Z', sent: 2, hardbounced: 1)])
+        stub_request(:get, "#{api}/message")
+          .with(query: hash_including('CampaignID' => '10', 'MessageStatus' => 'hardbounced'))
+          .to_return(body: { 'Data' => [{ 'ID' => 3, 'ArrivedAt' => '2026-12-04T12:00:02Z' }] }.to_json)
+        stub_request(:get, "#{api}/messagehistory/3").to_return(body: { 'Data' => [{ 'EventType' => 'bounce', 'State' => 'user unknown', 'Comment' => '' }] }.to_json)
       end
 
-      it { expect(result.rows.first.state).to eq :warning }
-    end
-
-    context 'when a campaign has more messages than a page' do
-      before do
-        stub_campaigns(10 => 'planning_hebdo')
-        full_page = ->(from) { Array.new(1000) { |i| message(from + i, 'sent', '2026-12-04T12:00:00Z') } }
-        stub_messages(10, full_page.call(1), [message(2000, 'sent', '2026-12-04T11:00:00Z')])
-      end
-
-      it 'reads the following pages' do
+      it 'is a warning, with the reason of the bounce' do
         row = result.rows.first
 
-        expect(row.total).to eq 1001
-        expect(row.truncated).to eq false
+        expect(row.state).to eq :warning
+        expect(row.last_failure_reason).to eq 'user unknown'
       end
     end
 
-    context 'when a campaign has more messages than the pages read' do
+    context 'when a campaign has not sent anything for days (weekly campaign)' do
       before do
         stub_campaigns(10 => 'planning_hebdo')
-        stub_messages(10, *Array.new(5) { |p| Array.new(1000) { |i| message(p * 1000 + i, 'sent', '2026-12-04T12:00:00Z') } })
+        stub_counters(10, days: [counters('2026-12-01T00:00:00Z', sent: 90, blocked: 10)], hours: [])
+        stub_request(:get, "#{api}/message").with(query: hash_including('CampaignID' => '10')).to_return(body: { 'Data' => [] }.to_json)
       end
 
-      it 'flags the row and the result as truncated' do
-        expect(result.rows.first.total).to eq 5000
-        expect(result.rows.first.truncated).to eq true
-        expect(result.truncated).to eq true
+      it 'reads its last run from the last day' do
+        row = result.rows.first
+
+        expect([row.last_run_total, row.last_run_failed]).to eq [100, 10]
+        expect(row.last_sent_at).to eq Time.zone.parse('2026-12-01T00:00:00Z')
       end
     end
 

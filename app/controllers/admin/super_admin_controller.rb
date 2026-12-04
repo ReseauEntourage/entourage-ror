@@ -1,7 +1,7 @@
 module Admin
   class SuperAdminController < Admin::BaseController
     PER_PAGE = 50
-    EMAILS_DAYS = [1, 3, 7, 14].freeze # reading the Mailjet messages is slow: keep the default small
+    EMAILS_DAYS = [1, 3, 7, 14].freeze # one request per campaign: the period does not change the time much
     EMAILS_DAYS_DEFAULT = 3
 
     layout 'admin_large'
@@ -32,7 +32,6 @@ module Admin
 
       begin
         result = MailjetDashboardService.call(days: @days, refresh: params[:refresh] == '1')
-        @truncated = result.truncated
         @fetched_at = result.fetched_at
         @since = result.since
         @rows = result.rows

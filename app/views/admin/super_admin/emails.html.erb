@@ -29,10 +29,6 @@
       <% elsif @rows.empty? %>
         <div class="alert alert-warning">Aucun email sur la période.</div>
       <% else %>
-        <% if @truncated %>
-          <div class="alert alert-warning">Certaines campagnes ont beaucoup de messages : seuls les plus récents sont comptés (lignes marquées « + »).</div>
-        <% end %>
-
         <table class="custom-table">
           <thead>
             <th>État</th>
@@ -54,9 +50,9 @@
               <td><%= row.name %></td>
               <td><%= l(row.last_sent_at, format: :short) %></td>
               <td><%= row.last_run_failed %> / <%= row.last_run_total %></td>
-              <td><%= row.total %><%= '+' if row.truncated %></td>
-              <td><%= row.delivered %><%= '+' if row.truncated %></td>
-              <td><%= row.failed %><%= '+' if row.truncated %></td>
+              <td><%= row.total %></td>
+              <td><%= row.delivered %></td>
+              <td><%= row.failed %></td>
               <td><%= row.pending %></td>
               <td>
                 <% if row.failed.positive? %>

@@ -12,7 +12,7 @@ describe Admin::SuperAdminController do
       )
     end
     let(:result) do
-      MailjetDashboardService::Result.new(rows: [row], truncated: false, since: 3.days.ago, fetched_at: Time.zone.now)
+      MailjetDashboardService::Result.new(rows: [row], since: 3.days.ago, fetched_at: Time.zone.now)
     end
 
     context 'as a super admin' do

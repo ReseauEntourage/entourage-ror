@@ -5,6 +5,10 @@
 # whether Mailjet really sent it or blocked it (template error, bounce...) is
 # only known by Mailjet. This service reads it from the Mailjet REST API.
 #
+# Counts come from the Mailjet counters (statcounters) of each campaign, which
+# are exact and cheap, instead of reading the (many) messages; only the reason
+# of the last failure is read from a message.
+#
 # One row per campaign (the X-Mailjet-Campaign header, i.e. the campaign_name
 # given to MailjetMailer#mailjet_email). Newsletters and marketing workflows
 # managed in Mailjet (campaign names "mj.nl=..." and "wf...") are left out:
@@ -13,26 +17,27 @@ class MailjetDashboardService
   class Error < StandardError; end
 
   API_URL = 'https://api.mailjet.com/v3/REST'.freeze
-  PAGE_SIZE = 1000
-  # A campaign is read up to this many pages (most recent messages first);
-  # beyond that its row is flagged as truncated (counts are then lower bounds).
-  MAX_PAGES_PER_CAMPAIGN = 5
-  # A page of 1000 messages takes up to ~8s: requests are made in parallel.
+  # Requests are made in parallel, a few at a time.
   THREADS = 6
   CACHE_TTL = 10.minutes
-
-  # Mailjet message statuses
-  FAILED_STATUSES = %w(blocked bounce hardbounced softbounced).freeze
-  PENDING_STATUSES = %w(queued deferred unknown).freeze
-  # a run = messages of a campaign sent within this delay of its latest message
+  # a run = what a campaign sent within this delay of its latest activity
   RUN_WINDOW = 1.hour
+  HOURLY_PERIOD = 2.days
+
+  # Mailjet counters (statcounters) of the messages that failed, and their message status
+  FAILURE_COUNTERS = {
+    'MessageBlockedCount' => 'blocked',
+    'MessageHardBouncedCount' => 'hardbounced',
+    'MessageSoftBouncedCount' => 'softbounced'
+  }.freeze
+  FAILED_EVENTS = (FAILURE_COUNTERS.values + %w(bounce)).freeze
+  PENDING_COUNTERS = %w(MessageQueuedCount MessageDeferredCount).freeze
 
   MARKETING_NAME = /\A(mj\.nl=|wf\d+)/.freeze
 
   Row = Struct.new(
     :name, :total, :delivered, :failed, :pending, :last_sent_at,
-    :last_run_total, :last_run_failed, :last_failure_at, :last_failure_id, :last_failure_reason,
-    :truncated,
+    :last_run_total, :last_run_failed, :last_failure_at, :last_failure_status, :last_failure_reason,
     keyword_init: true
   ) do
     # :ok, :warning (some messages of the last run failed) or :error (most of them)
@@ -43,11 +48,12 @@ class MailjetDashboardService
     end
   end
 
-  Result = Struct.new(:rows, :truncated, :since, :fetched_at, keyword_init: true)
+  Result = Struct.new(:rows, :since, :fetched_at, keyword_init: true)
 
   def self.call(days: 3, refresh: false)
-    key = "mailjet_dashboard:v2:#{days}"
+    key = "mailjet_dashboard:v3:#{days}"
     Rails.cache.delete(key) if refresh
+    Rails.cache.delete('mailjet_dashboard:campaigns:v1') if refresh
 
     Rails.cache.fetch(key, expires_in: CACHE_TTL) { new(days: days).call }
   end
@@ -63,99 +69,103 @@ class MailjetDashboardService
   def call
     since = @days.days.ago.utc
     campaigns = fetch_campaigns
-    messages = fetch_messages(campaigns.keys, since)
+    counters = parallel_map(campaigns.keys) { |id| fetch_counters(id, since) }
 
-    rows = campaigns.filter_map do |id, name|
-      build_row(name, messages.fetch(id)) if messages.fetch(id)[:data].any?
-    end
-    add_failure_reasons(rows)
+    rows = campaigns.values.zip(counters).filter_map { |name, buckets| build_row(name, buckets) }
+    add_last_failures(rows, campaigns.invert)
 
-    Result.new(
-      rows: rows.sort_by { |row| [-state_rank(row.state), row.name] },
-      truncated: rows.any?(&:truncated),
-      since: since,
-      fetched_at: Time.zone.now
-    )
+    Result.new(rows: rows.sort_by { |row| [-state_rank(row.state), row.name] }, since: since, fetched_at: Time.zone.now)
   end
 
   private
 
-  # { campaign id => campaign name }, platform campaigns only
+  # { campaign id => campaign name }, platform campaigns only. The list hardly
+  # ever changes: it is kept longer than the rest.
   def fetch_campaigns
-    get('campaign', IsDeleted: false, Limit: PAGE_SIZE)['Data']
-      .reject { |campaign| self.class.marketing?(campaign['CustomValue']) }
-      .to_h { |campaign| [campaign['ID'], campaign['CustomValue'].presence || "campagne ##{campaign['ID']}"] }
-  end
-
-  # { campaign id => { data: [messages, most recent first], truncated: bool } }
-  #
-  # First page of every campaign, then the following pages (up to
-  # MAX_PAGES_PER_CAMPAIGN) of those whose first page was full, all at once.
-  def fetch_messages(campaign_ids, since)
-    first_pages = parallel_map(campaign_ids) { |id| fetch_page(id, since, 0) }
-    messages = campaign_ids.zip(first_pages).to_h { |id, page| [id, { data: page, truncated: false }] }
-
-    next_pages = messages.select { |_, m| m[:data].size == PAGE_SIZE }.keys.product((1...MAX_PAGES_PER_CAMPAIGN).to_a)
-    results = parallel_map(next_pages) { |id, page| fetch_page(id, since, page) }
-
-    next_pages.zip(results).each do |(id, _), page|
-      messages[id][:data] += page
-      messages[id][:truncated] = true if page.size == PAGE_SIZE
+    Rails.cache.fetch('mailjet_dashboard:campaigns:v1', expires_in: 1.hour) do
+      get('campaign', IsDeleted: false, Limit: 1000)['Data']
+        .reject { |campaign| self.class.marketing?(campaign['CustomValue']) }
+        .to_h { |campaign| [campaign['ID'], campaign['CustomValue'].presence || "campagne ##{campaign['ID']}"] }
     end
-
-    messages
   end
 
-  def fetch_page(campaign_id, since, page)
-    get('message', CampaignID: campaign_id, FromTS: since.iso8601, Limit: PAGE_SIZE,
-                   Offset: page * PAGE_SIZE, Sort: 'ArrivedAt DESC')['Data']
+  # Counters of a campaign: [daily buckets over the period, hourly buckets of the
+  # last HOURLY_PERIOD], only those with some activity. Mailjet refuses hourly
+  # counters over more than ~4 days.
+  def fetch_counters(campaign_id, since)
+    [fetch_buckets(campaign_id, 'Day', since), fetch_buckets(campaign_id, 'Hour', [since, HOURLY_PERIOD.ago.utc].max)]
   end
 
-  def build_row(name, campaign_messages)
-    messages = campaign_messages[:data]
-      .map { |message| message.merge('At' => Time.zone.parse(message['ArrivedAt'])) }
-      .sort_by { |message| message['At'] }
-    last_at = messages.last['At']
-    run = messages.select { |message| message['At'] >= last_at - RUN_WINDOW }
-    failures = messages.select { |message| failed?(message) }
-    pending = messages.count { |message| PENDING_STATUSES.include?(message['Status']) }
-    last_failure = failures.last
+  def fetch_buckets(campaign_id, resolution, from)
+    get('statcounters', CounterSource: 'Campaign', SourceId: campaign_id, CounterResolution: resolution,
+                        CounterTiming: 'Message', FromTS: from.iso8601, ToTS: 1.hour.from_now.utc.iso8601,
+                        Limit: 1000)['Data']
+      .map { |bucket| bucket.merge('At' => Time.zone.parse(bucket['Timeslice'])) }
+      .select { |bucket| bucket['Total'].to_i.positive? }
+      .sort_by { |bucket| bucket['At'] }
+  end
+
+  # The last run is read from the hourly buckets, or from the last day when the
+  # campaign did not send anything for HOURLY_PERIOD (weekly campaigns).
+  def build_row(name, (days, hours))
+    return if days.empty?
+
+    last_at = (hours.presence || days).last['At']
+    run = hours.any? ? hours.select { |bucket| bucket['At'] >= last_at - RUN_WINDOW } : [days.last]
+    last_failure = (hours.presence || days).reverse.find { |bucket| failures(bucket).positive? }
+    last_failure ||= days.reverse.find { |bucket| failures(bucket).positive? }
 
     Row.new(
       name: name,
-      total: messages.size,
-      delivered: messages.size - failures.size - pending,
-      failed: failures.size,
-      pending: pending,
+      total: sum(days) { |bucket| bucket['Total'] },
+      delivered: sum(days) { |bucket| bucket['MessageSentCount'] },
+      failed: sum(days) { |bucket| failures(bucket) },
+      pending: sum(days) { |bucket| PENDING_COUNTERS.sum { |counter| bucket[counter].to_i } },
       last_sent_at: last_at,
-      last_run_total: run.size,
-      last_run_failed: run.count { |message| failed?(message) },
+      last_run_total: sum(run) { |bucket| bucket['Total'] },
+      last_run_failed: sum(run) { |bucket| failures(bucket) },
       last_failure_at: last_failure && last_failure['At'],
-      last_failure_id: last_failure && last_failure['ID'],
-      truncated: campaign_messages[:truncated]
+      last_failure_status: last_failure && FAILURE_COUNTERS.max_by { |counter, _| last_failure[counter].to_i }.last
     )
   end
 
-  def failed?(message)
-    FAILED_STATUSES.include?(message['Status'])
+  def failures(bucket)
+    FAILURE_COUNTERS.keys.sum { |counter| bucket[counter].to_i }
+  end
+
+  def sum(buckets, &block)
+    buckets.sum { |bucket| block.call(bucket).to_i }
   end
 
   def state_rank(state)
     { error: 2, warning: 1, ok: 0 }.fetch(state)
   end
 
-  # The reason of the last failure of each campaign, read from Mailjet.
-  def add_failure_reasons(rows)
-    failing = rows.select(&:last_failure_id)
-    reasons = parallel_map(failing) { |row| failure_reason(row.last_failure_id) }
+  # The last failed message of each failing campaign, to give the reason Mailjet gives
+  # (and the exact time of the failure).
+  def add_last_failures(rows, ids_by_name)
+    failing = rows.select(&:last_failure_status)
 
-    failing.zip(reasons).each { |row, reason| row.last_failure_reason = reason }
+    parallel_map(failing) do |row|
+      message = last_failed_message(ids_by_name.fetch(row.name), row.last_failure_status, row.last_failure_at)
+      next unless message
+
+      row.last_failure_at = Time.zone.parse(message['ArrivedAt'])
+      row.last_failure_reason = failure_reason(message['ID'])
+    end
+  end
+
+  def last_failed_message(campaign_id, status, from)
+    get('message', CampaignID: campaign_id, MessageStatus: status, FromTS: from.utc.iso8601,
+                   Limit: 1, Sort: 'ArrivedAt DESC')['Data'].first
+  rescue Error
+    nil
   end
 
   # "<state>: <explanation given by Mailjet>", e.g.
   #   error in template language: ... Variable or function not defined (outing.address)
   def failure_reason(message_id)
-    event = get("messagehistory/#{message_id}")['Data'].find { |e| FAILED_STATUSES.include?(e['EventType']) }
+    event = get("messagehistory/#{message_id}")['Data'].find { |e| FAILED_EVENTS.include?(e['EventType']) }
     return unless event
 
     reason = event['Comment'].to_s.delete('\\').delete('"')
@@ -173,19 +183,23 @@ class MailjetDashboardService
     results = Array.new(items.size)
     error = nil
 
-    Array.new([THREADS, items.size].min) do
+    threads = Array.new([THREADS, items.size].min) do
       Thread.new do
-        loop do
-          item, index = queue.pop(true)
-          results[index] = item.is_a?(Array) ? yield(*item) : yield(item)
-        rescue ThreadError
-          break # queue empty
-        rescue StandardError => e
-          error ||= e
-          break
+        Rails.application.executor.wrap do
+          loop do
+            item, index = queue.pop(true)
+            results[index] = item.is_a?(Array) ? yield(*item) : yield(item)
+          rescue ThreadError
+            break # queue empty
+          rescue StandardError => e
+            error ||= e
+            break
+          end
         end
       end
-    end.each(&:join)
+    end
+    # the request thread waits for the others: let them autoload constants meanwhile
+    ActiveSupport::Dependencies.interlock.permit_concurrent_loads { threads.each(&:join) }
 
     raise error if error
 
