@@ -24,6 +24,18 @@ module Admin
     def testings
     end
 
+    # Did the emails sent by the platform really leave? (read from the Mailjet API)
+    def emails
+      begin
+        result = MailjetDashboardService.call(refresh: params[:refresh] == '1')
+        @fetched_at = result.fetched_at
+        @rows = result.rows
+      rescue MailjetDashboardService::Error => e
+        @rows = []
+        @error = e.message
+      end
+    end
+
     private
 
     def soliguide_params
