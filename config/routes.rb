@@ -42,6 +42,11 @@ Rails.application.routes.draw do
         post '/emails/refresh', action: :refresh_emails
       end
 
+      # supervision of the platform (super admin only)
+      scope 'super_admin/supervision', as: :supervision, controller: :supervision do
+        get :sms
+      end
+
       resources :actions, only: [:index] do
         resources :matchings, controller: 'actions/matchings', only: [:index] do
           collection do

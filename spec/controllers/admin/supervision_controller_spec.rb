@@ -1,0 +1,80 @@
+require 'rails_helper'
+include AuthHelper
+
+describe Admin::SupervisionController do
+  render_views
+
+  pages = %i(sms)
+
+  context 'without a super admin' do
+    it 'refuses everyone else' do
+      pages.each do |page|
+        get page
+
+        expect(response).not_to have_http_status(:ok), "#{page} is open to anyone"
+      end
+    end
+
+    it 'refuses a simple admin' do
+      admin_basic_login
+
+      get :sms
+
+      expect(response).not_to have_http_status(:ok)
+    end
+  end
+
+  context 'as a super admin' do
+    let!(:super_admin) { super_admin_basic_login }
+
+    before do
+      $redis.flushdb
+      allow(Sidekiq::Queue).to receive(:new).with('translation').and_return(double(size: 0, latency: 0))
+    end
+
+    it 'renders every page, empty, with the navigation' do
+      pages.each do |page|
+        get page
+
+        expect(response).to have_http_status(:ok), "#{page}: #{response.status}"
+        expect(response.body).to include('Emails', admin_super_admin_emails_path), page.to_s
+        expect(assigns(:error)).to be_nil, "#{page}: #{assigns(:error)}"
+      end
+    end
+
+    it 'shows an analysis that failed, instead of a server error' do
+      allow(Supervision::SmsDashboard).to receive(:call).and_raise(Supervision::Error, 'analyse abandonnée : une requête a dépassé 8s')
+
+      get :sms
+
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include('analyse abandonnée')
+    end
+
+    describe 'sms' do
+      it 'shows the failures' do
+        ENV['SMS_PROVIDER'] = 'AWS'
+        SmsDelivery.create!(phone_number: '+33612345678', status: 'Sending Error', sms_type: 'welcome', provider: 'AWS')
+
+        get :sms
+
+        expect(response.body).to include('Anomalie', 'welcome', 'AWS')
+        expect(response.body).not_to include('+33612345678')
+      ensure
+        ENV.delete('SMS_PROVIDER')
+      end
+    end
+
+  end
+
+  describe 'the emails page' do
+    it 'shares the navigation of the supervision pages' do
+      super_admin_basic_login
+      allow(MailjetDashboardService).to receive(:call).and_return(MailjetDashboardService::Result.new(rows: [], fetched_at: Time.zone.now))
+
+      get :sms # same layout; the emails page itself is covered by SuperAdminController's spec
+
+      expect(response.body).to include(admin_super_admin_emails_path)
+    end
+  end
+end
