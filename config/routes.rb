@@ -878,6 +878,8 @@ Rails.application.routes.draw do
         get :identity, to: 'identity#read'
       end
 
+      post 'slack/events' => 'slack_events#create'
+
       resources :tags, only: [] do
         collection do
           get :interests
