@@ -46,6 +46,11 @@ module Admin
       load_report Supervision::ActivityDashboard
     end
 
+    def requests
+      @kind = params[:kind].presence
+      load_report Supervision::RequestsDashboard, kind: @kind
+    end
+
     private
 
     def load_report(dashboard, **options)
