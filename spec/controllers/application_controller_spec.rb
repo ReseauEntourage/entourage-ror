@@ -72,6 +72,6 @@ describe ApplicationController, type: :controller do
     before { get :ping_db }
 
     it { expect(response.status).to eq 200 }
-    it { expect(JSON.parse(response.body)).to have_key 'count' }
+    it { expect(JSON.parse(response.body)).to eq 'status' => 'ok' }
   end
 end

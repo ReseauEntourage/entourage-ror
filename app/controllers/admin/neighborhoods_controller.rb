@@ -127,9 +127,16 @@ module Admin
       @requests = @neighborhood.join_requests
         .accepted
         .includes(:user)
-        .order(accepted_at: :desc)
+        .order(*members_order, accepted_at: :desc)
         .page(page).per(per)
     end
+
+    # Sub-selects rather than a join on users: the default listing and the count
+    # of the pagination stay free of any join, only a sorted listing pays for it.
+    MEMBERS_SORTS = {
+      'gender' => "(select users.options->>'gender' from users where users.id = join_requests.user_id)",
+      'profile' => "(select coalesce(nullif(users.targeting_profile, ''), users.goal) from users where users.id = join_requests.user_id)"
+    }.freeze
 
     def show_outings
       @outings = @neighborhood.outings.includes([:interests]).page(page).per(per)
@@ -374,6 +381,13 @@ module Admin
     end
 
     private
+
+    def members_order
+      column = MEMBERS_SORTS[params[:sort]]
+      return [] unless column
+
+      [Arel.sql("#{column} #{params[:dir] == 'desc' ? 'desc' : 'asc'} nulls last")]
+    end
 
     def set_neighborhood
       @neighborhood = Neighborhood.unscoped.find(params[:id])

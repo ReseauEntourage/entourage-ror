@@ -1,0 +1,48 @@
+<div class="container"><div class="row"><div>
+  <%= render 'admin/supervision/nav' %>
+
+  <div class="h1" style="display: flex; align-items: center; gap: 12px">
+    <div style="flex-grow: 1">Synthèse : ce qui demande une action</div>
+    <%= button_to 'Rafraîchir', admin_supervision_refresh_path, method: :post, class: 'btn btn-default',
+          data: { disable_with: 'Calcul en cours…' } %>
+  </div>
+  <p class="text-muted">
+    Seuls les indicateurs jaunes et rouges des autres pages sont repris ici ; chaque ligne mène à la page qui détaille.
+    Relevé le <%= sv_time @report.fetched_at %> (conservé 5 minutes : les indicateurs se lisent « maintenant », un relevé quotidien
+    masquerait pendant des heures un problème apparu ou déjà résolu).
+  </p>
+
+  <% if @report.issues.empty? %>
+    <div class="alert alert-success">Rien à signaler : tous les indicateurs analysés sont au vert.</div>
+  <% else %>
+    <p>
+      <% if @report.errors.positive? %><span class="label label-danger"><%= @report.errors %> anomalie(s)</span><% end %>
+      <% if @report.warnings.positive? %><span class="label label-warning"><%= @report.warnings %> point(s) d'attention</span><% end %>
+    </p>
+    <table class="custom-table" style="width: 100%">
+      <thead><th>État</th><th>Sujet</th><th>Indicateur</th><th>Détail</th><th></th></thead>
+      <% @report.issues.each do |issue| %>
+        <tr>
+          <td><%= render 'admin/supervision/state', state: issue.state %></td>
+          <td><%= issue.source %></td>
+          <td><strong><%= issue.label %></strong></td>
+          <td><%= issue.detail %></td>
+          <td><%= link_to 'Détail', issue.path %></td>
+        </tr>
+      <% end %>
+    </table>
+  <% end %>
+
+  <% unanalyzed = @report.sources.reject { |source| source.status == :analyzed } %>
+  <% if unanalyzed.any? %>
+    <h4>Sources non analysées</h4>
+    <ul>
+      <% unanalyzed.each do |source| %><li><%= link_to source.title, source.path %> : <%= source.message %></li><% end %>
+    </ul>
+  <% end %>
+
+  <p class="text-muted">
+    Durée du calcul : <%= @report.sources.sum { |source| source.ms.to_i } %> ms
+    (<%= @report.sources.map { |source| "#{source.title.downcase} #{source.ms} ms" }.join(', ') %>).
+  </p>
+</div></div></div>

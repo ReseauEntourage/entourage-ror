@@ -1,6 +1,8 @@
 require 'rails_helper'
 
 RSpec.describe NextSteps::Current do
+  include ActiveSupport::Testing::TimeHelpers
+
   let(:user) { create(:public_user, travel_distance: 10) }
   let(:nearby) { { latitude: 48.86, longitude: 2.3522 } }
 
@@ -25,6 +27,11 @@ RSpec.describe NextSteps::Current do
   end
 
   describe 'a single hero' do
+    # Fixed dates (the 1st and the 8th of November, in Paris): the whole example,
+    # setup included, runs on the 1st. Otherwise the welcome journey, ended
+    # relatively to the real today, would no longer be over on the 1st.
+    around { |example| travel_to(Time.zone.parse('2026-11-01 10:00 Europe/Paris')) { example.run } }
+
     before { welcome_journey_over! }
 
     let!(:group) { create(:neighborhood, **nearby) }
@@ -255,6 +262,29 @@ RSpec.describe NextSteps::Current do
       # 29 days later, the ignored group is still out of the hero
       replacement.ignore!
       expect(NextSteps::Exclusions.new(user, placement: :hero, now: 29.days.from_now).excluded_target_ids('neighborhood')).to include(hero.target_id)
+    end
+  end
+
+  describe 'ignore a recurring event' do
+    before { welcome_journey_over! }
+
+    it 'leaves out every date of the series, in the hero and in the others' do
+      first = create(:outing, recurrency_identifier: 'serie-a', metadata: { starts_at: 3.days.from_now }, **nearby)
+      later = create(:outing, recurrency_identifier: 'serie-a', metadata: { starts_at: 10.days.from_now }, **nearby)
+      group = create(:neighborhood, **nearby)
+      hero = current.call
+      expect(hero).to have_attributes(kind: 'outing', target_id: first.id)
+
+      replacement = current.ignore!(hero)
+
+      expect(replacement).to have_attributes(kind: 'neighborhood', target_id: group.id)
+      expect(current.others.map { |choice| choice.candidate.key }).not_to include(['outing', 'Outing', later.id])
+
+      # the group ignored too, events come first again: the next date stays out
+      # of the hero (right after the first ignore, the variety rule alone kept it out)
+      third = current.ignore!(replacement)
+
+      expect([third&.kind, third&.target_id]).not_to eq(['outing', later.id])
     end
   end
 

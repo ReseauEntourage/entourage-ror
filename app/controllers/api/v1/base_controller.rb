@@ -106,7 +106,8 @@ module Api
       end
 
       def ping_db
-        render json: { status: :ok, count: User.count }
+        ActiveRecord::Base.connection.select_value('SELECT 1')
+        render json: { status: :ok }
       end
 
       def ping_mq

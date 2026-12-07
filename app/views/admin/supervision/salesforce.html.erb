@@ -1,0 +1,49 @@
+<div class="container"><div class="row"><div>
+  <%= render 'admin/supervision/nav' %>
+  <%= sv_header 'Salesforce : données non synchronisées', @report, intro: "Source : table salesforce_sync_failures, alimentée par SalesforceJob (qui ne réessaie jamais). Une ligne disparaît dès que l'enregistrement est de nouveau synchronisé avec succès. Seuls les échecs survenus depuis la mise en service de cette page sont connus." %>
+
+  <% if @error %>
+    <div class="alert alert-danger"><%= @error %></div>
+  <% elsif @report.total.zero? %>
+    <div class="alert alert-success">Aucun enregistrement en échec de synchronisation.</div>
+  <% else %>
+    <p>
+      <strong><%= number_with_delimiter @report.total %></strong> enregistrement(s) non synchronisé(s), dont <strong><%= @report.last_24h %></strong> ont échoué
+      dans les dernières 24 h. Le plus ancien échec date du <%= sv_time @report.oldest_failed_at %>.
+    </p>
+
+    <h3>Pourquoi</h3>
+    <table class="custom-table">
+      <thead><th>Erreur</th><th>Cause</th><th>Enregistrements</th><th>Types</th><th>Dernier échec</th></thead>
+      <% @report.groups.each do |group| %>
+        <tr>
+          <td><%= group.error_class %></td><td><%= group.reason %></td><td><%= group.count %></td>
+          <td><%= group.record_types.map { |type, count| "#{type} (#{count})" }.join(', ') %></td><td><%= sv_time group.last_failed_at %></td>
+        </tr>
+      <% end %>
+    </table>
+    <% if @report.sampled %><p class="text-muted">Causes comptées sur les <%= number_with_delimiter Supervision::SalesforceDashboard::SAMPLE %> échecs les plus récents.</p><% end %>
+
+    <h3>Quoi</h3>
+    <ul class="nav nav-pills" style="margin-bottom: 10px">
+      <li class="<%= :active unless @type %>"><%= link_to 'Tous', admin_supervision_salesforce_path %></li>
+      <% @report.by_type.each do |type, count| %>
+        <li class="<%= :active if @type == type %>"><%= link_to "#{type} (#{count})", admin_supervision_salesforce_path(type: type) %></li>
+      <% end %>
+    </ul>
+    <table class="custom-table">
+      <thead><th>Enregistrement</th><th>Opération</th><th>Erreur</th><th>Échecs</th><th>Premier échec</th><th>Dernier échec</th></thead>
+      <% @failures.each do |failure| %>
+        <tr>
+          <td>
+            <%= sv_record_link failure.record_type, failure.record_id %>
+          </td>
+          <td><%= failure.verb %></td>
+          <td><strong><%= failure.error_class %></strong><br><small><%= failure.error_message.to_s.truncate(300) %></small></td>
+          <td><%= failure.failures_count %></td><td><%= sv_time failure.first_failed_at %></td><td><%= sv_time failure.last_failed_at %></td>
+        </tr>
+      <% end %>
+    </table>
+    <%= paginate @failures %>
+  <% end %>
+</div></div></div>
