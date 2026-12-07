@@ -599,6 +599,31 @@ ActiveRecord::Schema[7.1].define(version: 2026_12_04_120000) do
     t.index ["user_id", "created_at"], name: "index_next_step_interactions_on_user_id_and_created_at"
   end
 
+  create_table "next_step_notifications", force: :cascade do |t|
+    t.integer "user_id", null: false
+    t.string "channel", null: false
+    t.date "week_start", null: false
+    t.integer "next_step_id"
+    t.string "kind"
+    t.string "target_type"
+    t.integer "target_id"
+    t.jsonb "target_ids", default: [], null: false
+    t.string "segment"
+    t.string "sub_segment"
+    t.string "segment_source"
+    t.string "profile"
+    t.jsonb "others", default: [], null: false
+    t.datetime "sent_at"
+    t.datetime "failed_at"
+    t.text "error"
+    t.datetime "opened_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["next_step_id"], name: "index_next_step_notifications_on_next_step_id"
+    t.index ["user_id", "channel", "week_start"], name: "index_next_step_notifications_on_user_channel_week", unique: true
+    t.index ["week_start", "channel"], name: "index_next_step_notifications_on_week_start_and_channel"
+  end
+
   create_table "next_steps", force: :cascade do |t|
     t.integer "user_id", null: false
     t.string "kind", null: false

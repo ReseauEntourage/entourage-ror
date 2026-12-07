@@ -57,3 +57,79 @@ fr:
       meters: "%{count} m"
       kilometers: "%{count} km"
     interests_separator: " et "
+    # Envois hebdomadaires (EN-9874, EN-9875) : spec « Contenu des envois ». Libellés de Bonnes
+    # ondes, « poster un message » et « devenir bénévole » validés par le PM le 01/12/2026 ;
+    # pastilles de type, boutons et icônes à valider (tâche 11.1).
+    notifications:
+      push:
+        event:
+          title: "Un événement près de chez vous"
+          body: "%{title}, %{date}"
+        online_event:
+          title: "Un rendez-vous en visio"
+          body: "%{title}, %{date}, depuis chez vous"
+        action:
+          title: "Une entraide près de chez vous"
+          body: "%{title}, à %{distance}"
+          body_without_distance: "%{title}"
+        local_group:
+          title: "Discuter avec vos voisins"
+          body: "%{name}"
+        joined_national_group:
+          title: "Discuter dans votre groupe"
+          body: "%{name}"
+        national_group:
+          title: "Un groupe qui pourrait vous plaire"
+          body: "%{name}"
+        content_path:
+          title: "Pour mieux comprendre"
+          body: "3 lectures courtes pour savoir comment agir"
+        poi:
+          title: "Un lieu solidaire près de chez vous"
+          body: "%{name}, à %{distance}"
+          body_without_distance: "%{name}"
+        smalltalk:
+          title: "Discuter en petit groupe"
+          body: "Les Bonnes ondes vous mettent en relation avec quelques personnes pour discuter."
+        post_message:
+          title: "Dites bonjour à votre groupe"
+          body: "%{name} : un petit mot suffit pour faire connaissance."
+        become_ambassador:
+          title: "Devenir bénévole"
+          body: "Le webinaire Bénévoles Entourage vous explique comment vous engager."
+      date_time: "%{date} à %{time}"
+      time: "%{hour}h"
+      time_with_minutes: "%{hour}h%{minutes}"
+      email:
+        section_title:
+          default: "Notre suggestion pour vous cette semaine"
+          gentle: "Une idée pour cette semaine"
+        others_title:
+          default: "D'autres idées pour vous"
+          gentle: "Si vous préférez autre chose"
+        type_labels:
+          outing: "Événement"
+          action: "Entraide"
+          neighborhood: "Groupe"
+          post_message: "Groupe"
+          content_path: "Lectures"
+          poi: "Lieu solidaire"
+          smalltalk: "Bonnes ondes"
+          become_ambassador: "Bénévolat"
+        titles:
+          content_path: "3 lectures courtes pour savoir comment agir"
+          smalltalk: "Les Bonnes ondes"
+          become_ambassador: "Devenir bénévole"
+        cta:
+          outing: "Voir l'événement"
+          action: "Voir l'entraide"
+          neighborhood: "Voir le groupe"
+          post_message: "Écrire dans le groupe"
+          content_path: "Lire"
+          poi: "Voir la carte solidaire"
+          smalltalk: "Découvrir les Bonnes ondes"
+          become_ambassador: "S'inscrire au webinaire"
+        online: "en visio"
+        national_group: "Groupe national"
+        distance: "à %{distance}"
+        meta_separator: " · "

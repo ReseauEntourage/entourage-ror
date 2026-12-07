@@ -16,4 +16,10 @@ FactoryBot.define do
     placement { 'hero' }
     kind { 'displayed' }
   end
+
+  factory :next_step_notification do
+    association :user
+    channel { 'email' }
+    week_start { NextStepNotification.week_start_for(Time.zone.now) }
+  end
 end
