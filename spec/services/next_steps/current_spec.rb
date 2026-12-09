@@ -12,10 +12,8 @@ RSpec.describe NextSteps::Current do
     user.reload
   end
 
-  # The user registered 40 days before `since`. A spec that simulates another date than today must pass
-  # that date: 40 days before the real today is not over the welcome journey at a date in the past.
-  def welcome_journey_over! since: Time.zone.now
-    user.update_columns(first_sign_in_at: since - 40.days, created_at: since - 40.days)
+  def welcome_journey_over!
+    user.update_columns(first_sign_in_at: 40.days.ago, created_at: 40.days.ago)
     user.reload
   end
 
@@ -41,7 +39,6 @@ RSpec.describe NextSteps::Current do
     it 'chooses a hero at the first call, displayed now and valid until the start of D+7 in Paris' do
       user.update_columns(goal: 'offer_help')
       now = Time.zone.parse('2026-11-01 10:00 Europe/Paris')
-      welcome_journey_over!(since: now)
       hero = current(at: now).call
 
       expect(hero).to have_attributes(kind: 'neighborhood', target_id: group.id, status: 'active', first_displayed_at: now)
@@ -56,9 +53,7 @@ RSpec.describe NextSteps::Current do
     end
 
     it 'replaces a hero first displayed on the 1st from the 8th' do
-      first_day = Time.zone.parse('2026-11-01 10:00 Europe/Paris')
-      welcome_journey_over!(since: first_day)
-      hero = current(at: first_day).call
+      hero = current(at: Time.zone.parse('2026-11-01 10:00 Europe/Paris')).call
 
       expect(current(at: Time.zone.parse('2026-11-07 23:00 Europe/Paris')).call).to eq(hero)
 
