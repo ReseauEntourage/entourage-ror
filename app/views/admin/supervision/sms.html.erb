@@ -1,0 +1,37 @@
+<div class="container"><div class="row"><div>
+  <%= render 'admin/supervision/nav' %>
+  <%= sv_header 'SMS', @report, intro: "Source : table sms_deliveries (codes de connexion, invitations), 7 derniers jours. « Ok » signifie que le fournisseur a accepté le SMS, pas qu'il est arrivé sur le téléphone. Aucun numéro n'est lu ni affiché." %>
+
+  <% if @error %>
+    <div class="alert alert-danger"><%= @error %></div>
+  <% else %>
+    <% if @report.config_warning %><div class="alert alert-warning"><%= @report.config_warning %></div><% end %>
+
+    <p>
+      Fournisseur : <strong><%= @report.provider.presence || 'non défini' %></strong>
+      <% if @report.secondary_provider %>· secours (une demande de code sur deux après un premier envoi) : <strong><%= @report.secondary_provider %></strong><% end %>
+    </p>
+    <p>
+      Dernières 24 h : <strong><%= @report.last_24h_total %></strong> SMS, <strong><%= @report.last_24h_failed %></strong> en échec
+      (<%= sv_percent @report.last_24h_failed, @report.last_24h_total %>).
+      Dernier envoi : <%= sv_time @report.last_sent_at %> · dernier échec : <%= sv_time @report.last_failure_at %>.
+    </p>
+
+    <h3>Par jour</h3>
+    <table class="custom-table">
+      <thead><th>Jour</th><th>SMS</th><th>Échecs</th><th>Part</th></thead>
+      <% @report.days.each do |day| %>
+        <tr><td><%= l day.date, format: :long %></td><td><%= day.total %></td><td><%= day.failed %></td><td><%= sv_percent day.failed, day.total %></td></tr>
+      <% end %>
+    </table>
+
+    <h3>Par fournisseur et type</h3>
+    <table class="custom-table">
+      <thead><th>Fournisseur</th><th>Type</th><th>SMS</th><th>Échecs</th><th>Dernier échec</th></thead>
+      <% @report.lines.each do |line| %>
+        <tr><td><%= line.provider %></td><td><%= line.sms_type %></td><td><%= line.total %></td><td><%= line.failed %></td><td><%= sv_time line.last_failure_at %></td></tr>
+      <% end %>
+    </table>
+    <p class="text-muted"><%= sv_number @report.analysed_rows %> lignes parcourues (borne par identifiant, sans balayer la table).</p>
+  <% end %>
+</div></div></div>

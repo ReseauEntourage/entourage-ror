@@ -38,6 +38,23 @@ Rails.application.routes.draw do
         get '/soliguide', action: :soliguide
         get '/soliguide_show/:id' => :soliguide_show, :as => :soliguide_show
         get '/testings', action: :testings
+        get '/emails', action: :emails
+        post '/emails/refresh', action: :refresh_emails
+      end
+
+      # supervision of the platform (super admin only)
+      scope 'super_admin/supervision', as: :supervision, controller: :supervision do
+        get '/', action: :overview, as: :overview
+        post :refresh, action: :refresh_overview, as: :refresh
+        get :sms
+        get :push
+        get :openai
+        get :translations
+        post 'translations/probe', action: :translations_probe, as: :translations_probe
+        get :salesforce
+        get :activity
+        get :requests
+        get :database
       end
 
       resources :actions, only: [:index] do
@@ -129,7 +146,9 @@ Rails.application.routes.draw do
           delete :destroy_message
         end
 
-        resources :users, controller: 'entourages/users', only: [:destroy]
+        resources :users, controller: 'entourages/users', only: [:destroy] do
+          delete :destroy_many, on: :collection
+        end
       end
 
       resources :entourage_areas
@@ -184,7 +203,9 @@ Rails.application.routes.draw do
           delete 'destroy_message/:chat_message_id' => :destroy_message, as: :destroy_message
         end
 
-        resources :users, controller: 'neighborhoods/users', only: [:destroy]
+        resources :users, controller: 'neighborhoods/users', only: [:destroy] do
+          delete :destroy_many, on: :collection
+        end
       end
 
       resources :neighborhood_images do

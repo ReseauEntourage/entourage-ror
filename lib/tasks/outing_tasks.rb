@@ -132,11 +132,22 @@ module OutingTasks
     end
 
     # send_email_with_upcoming
+    #
+    # When the weekly suggestion digest is on, it replaces the planning for the
+    # users it serves (EN-9874, design.md decision 7): they are left to
+    # NextStepNotificationJob, which sends them the planning when they get no
+    # digest. Everyone else gets the planning as before.
     def send_email_with_upcoming
-      User
+      users = User
         .validated
         .where("email is not null and email != ''")
         .where('last_sign_in_at > ?', EMAIL_TO_USER_LOGGED_FROM.ago)
+
+      if NextSteps::Notifications.enabled?
+        users = users.where.not(id: NextSteps::Notifications::Eligibility.users.select(:id))
+      end
+
+      users
         .pluck(:id)
         .each do |user_id|
           OutingTasks.send_email_with_upcoming_to_user(user_id)
@@ -146,12 +157,21 @@ module OutingTasks
     def send_email_with_upcoming_to_user user_id
       user = User.find(user_id)
 
-      action_ids = upcoming_actions_for_user(user).pluck(:id).uniq
-      outing_ids = upcoming_outings_for_user(user).pluck(:id).uniq
+      action_ids, outing_ids = upcoming_ids_for_user(user)
 
       return unless action_ids.any? || outing_ids.any?
 
       MemberMailer.weekly_planning(user, action_ids, outing_ids).deliver_later
+    end
+
+    # The conditions of the planning, other than having something upcoming
+    def planning_recipient? user
+      user.validated? && user.email.present? && user.last_sign_in_at.present? && user.last_sign_in_at > EMAIL_TO_USER_LOGGED_FROM.ago
+    end
+
+    # @return [Array(Array<Integer>, Array<Integer>)] the upcoming actions and outings of the planning
+    def upcoming_ids_for_user user
+      [upcoming_actions_for_user(user).pluck(:id).uniq, upcoming_outings_for_user(user).pluck(:id).uniq]
     end
 
     def upcoming_actions_for_user user

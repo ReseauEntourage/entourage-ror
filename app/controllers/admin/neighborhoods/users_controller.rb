@@ -1,8 +1,10 @@
 module Admin
   module Neighborhoods
     class UsersController < Admin::BaseController
+      include Admin::MembersBulkUnjoin
+
       before_action :set_neighborhood
-      before_action :set_user
+      before_action :set_user, only: [:destroy]
 
       def destroy
         @join_request = JoinRequest.where(user_id: @user.id, joinable: @neighborhood).first
@@ -22,6 +24,10 @@ module Admin
         else
           redirect_to show_members_admin_neighborhood_path(@neighborhood), error: "Le membre n'a pas pu être désinscrit : #{@join_request.errors.full_messages}"
         end
+      end
+
+      def destroy_many
+        unjoin_members(@neighborhood, show_members_admin_neighborhood_path(@neighborhood))
       end
 
       private

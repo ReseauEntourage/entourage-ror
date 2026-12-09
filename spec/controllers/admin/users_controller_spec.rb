@@ -339,6 +339,19 @@ describe Admin::UsersController do
         put :update, params: { id: user.id, user: { about: 'foo' }, user_moderation: { skills: ['Administratif'] } }
       }
     end
+
+    context 'every category ticked' do
+      let(:ticked) { EmailPreferencesService.categories.index_with { '1' } }
+
+      before {
+        put :update, params: { id: user.id, user: { about: 'foo' }, user_moderation: { skills: ['Administratif'] }, email_preferences: ticked }
+      }
+
+      it 'keeps the user subscribed to every category, including those added after the form' do
+        expect(EmailPreferencesService.categories).to include(:digest_email)
+        expect(EmailPreferencesService.categories.map { |category| EmailPreferencesService.accepts_emails?(user: user, category: category) }).to all(be true)
+      end
+    end
   end
 
   describe 'PUT cancel_phone_change_request' do

@@ -1,0 +1,27 @@
+<div class="container"><div class="row"><div>
+  <%= render 'admin/supervision/nav' %>
+  <%= sv_header "Pouls d'activité", @report, intro: "Hier est comparé à la moyenne du même jour de la semaine sur les #{Supervision::ActivityDashboard::WEEKS} semaines précédentes. Une chute brutale signale souvent une panne en amont (SMS, API, version de l'application). Les sessions ne sont pas comptées : la table session_histories n'a pas d'index sur la date." %>
+
+  <% if @error %>
+    <div class="alert alert-danger"><%= @error %></div>
+  <% else %>
+    <table class="custom-table">
+      <thead>
+        <th>État</th><th>Indicateur</th><th>Hier</th><th>Référence</th><th>Écart</th>
+        <% @report.days.each do |day| %><th><%= l day, format: '%a %d/%m' %><%= ' (en cours)' if day == Time.zone.today %></th><% end %>
+      </thead>
+      <% @report.metrics.each do |metric| %>
+        <tr>
+          <td><%= render 'admin/supervision/state', state: metric.state %></td>
+          <td><%= metric.label %></td><td><strong><%= metric.yesterday %></strong></td>
+          <td><%= metric.reference.round(1) %></td><td><%= metric.ratio ? "#{metric.ratio} %" : '—' %></td>
+          <% @report.days.each do |day| %><td><%= metric.counts.fetch(day, 0) %></td><% end %>
+        </tr>
+      <% end %>
+    </table>
+    <p class="text-muted">
+      Alerte quand hier est sous <%= (Supervision::ActivityDashboard::WARNING_RATIO * 100).to_i %> % (attention) ou <%= (Supervision::ActivityDashboard::ERROR_RATIO * 100).to_i %> % (anomalie)
+      de la référence, si celle-ci dépasse <%= Supervision::ActivityDashboard::MIN_REFERENCE %>. Jours en heure de Paris.
+    </p>
+  <% end %>
+</div></div></div>

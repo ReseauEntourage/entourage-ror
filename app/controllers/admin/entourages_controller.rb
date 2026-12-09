@@ -101,6 +101,8 @@ module Admin
         .includes(:user)
         .to_a.find_all(&:is_accepted?)
 
+      sort_members_requests!
+
       render :show
     end
 
@@ -494,6 +496,21 @@ module Admin
       end
 
       @join_request.save!
+    end
+
+    # Optional sort of the members table by gender or profile (outings and actions)
+    def sort_members_requests!
+      value = case params[:sort]
+        when 'gender' then ->(r) { r.user.gender.presence }
+        when 'profile' then ->(r) { r.user.targeting_profile.presence || r.user.goal.presence }
+      end
+      return unless value
+
+      with, without = @requests.partition { |r| value.(r) }
+      with = with.sort_by { |r| [value.(r).to_s, r.accepted_at.to_i] }
+      with.reverse! if params[:dir] == 'desc'
+      @requests = with + without
+      @members_sorted = true
     end
 
     def set_index_params
