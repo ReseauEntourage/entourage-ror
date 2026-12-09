@@ -19,7 +19,8 @@ module Onboarding
     end
 
     def self.deliver_papotages_invitation_email
-      upcoming_papotages = Outing.papotages.future_or_ongoing.limit(3)
+      # an Array, not a Relation: the argument of deliver_later must be serializable by ActiveJob
+      upcoming_papotages = Outing.papotages.future_or_ongoing.limit(3).to_a
       return unless upcoming_papotages.any?
 
       User.where(id: papotages_invitation_user_ids).find_each do |user|

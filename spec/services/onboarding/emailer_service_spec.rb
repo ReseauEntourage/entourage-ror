@@ -23,6 +23,21 @@ describe Onboarding::EmailerService, type: :service do
       subject
     end
 
+    # the mailer is not mocked: the arguments must be serializable by ActiveJob (a Relation is not)
+    context "sans mock du mailer" do
+      around do |example|
+        adapter = ActiveJob::Base.queue_adapter
+        ActiveJob::Base.queue_adapter = :test
+        example.run
+      ensure
+        ActiveJob::Base.queue_adapter = adapter
+      end
+
+      it "met l'email en file sans erreur de serialisation" do
+        expect { subject }.to have_enqueued_mail(MemberMailer, :first_steps_papotages_invitation).once
+      end
+    end
+
     context "quand il n'y a pas de papotage a venir" do
       before { papotage.destroy }
 
