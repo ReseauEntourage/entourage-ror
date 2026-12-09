@@ -21,9 +21,12 @@ module OpenaiServices
       recommandations.count
     end
 
-    # MatchingServices::Performer stores the recommandations themselves, not the message of an assistant
+    # MatchingServices::Performer stores the recommandations themselves, not the message of an assistant:
+    # "local" since the matching runs on our servers, "hybrid" for the runs of its first version (preprod)
+    ENGINES = %w[local hybrid].freeze
+
     def parsed_response
-      return @response if @response.is_a?(Hash) && @response['engine'] == 'hybrid'
+      return @response if @response.is_a?(Hash) && ENGINES.include?(@response['engine'])
 
       super
     end

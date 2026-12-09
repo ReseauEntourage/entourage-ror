@@ -1,18 +1,9 @@
 module EmbeddingServices
   # Returns the embedding of each record, embedding only the records that have none or whose text changed since.
-  # Records are embedded lazily, when they are first used as a matching candidate: there is no backfill to run.
+  # The vectors are computed by the local model (Model): no text leaves our servers.
   class Store
-    MODEL = 'text-embedding-3-small'
-    DIMENSIONS = 512
-    BATCH_SIZE = 500
     # rows written per statement: 340 vectors in one statement took 1 s against the 2 s statement timeout of production
     UPSERT_SLICE = 50
-
-    attr_reader :client
-
-    def initialize client:
-      @client = client
-    end
 
     # @return { record => [Float] } for every record with a text
     def vectors_for records
@@ -33,19 +24,17 @@ module EmbeddingServices
         embedding = stored[[record.class.polymorphic_name, record.id]]
 
         if embedding && embedding.digest == digests[record]
-          vectors[record] = embedding.vector
+          vectors[record] = embedding.vector.to_a
         else
           missing << record
         end
       end
 
-      missing.each_slice(BATCH_SIZE) do |batch|
-        embed(batch.map { |record| texts[record] }).each_with_index do |vector, index|
-          vectors[batch[index]] = vector
-        end
-
-        save(batch, digests, vectors)
+      Model.embed(missing.map { |record| texts[record] }).each_with_index do |vector, index|
+        vectors[missing[index]] = vector
       end
+
+      save(missing, digests, vectors)
 
       vectors
     end
@@ -58,7 +47,7 @@ module EmbeddingServices
     private
 
     def digest text
-      Digest::SHA256.hexdigest("#{MODEL}:#{DIMENSIONS}:#{text}")
+      Digest::SHA256.hexdigest("#{Model.id}:#{text}")
     end
 
     def stored_embeddings records
@@ -67,19 +56,13 @@ module EmbeddingServices
       end.index_by { |embedding| [embedding.embeddable_type, embedding.embeddable_id] }
     end
 
-    def embed texts
-      response = client.embeddings(parameters: { model: MODEL, dimensions: DIMENSIONS, input: texts })
-
-      response['data'].sort_by { |data| data['index'] }.map { |data| data['embedding'] }
-    end
-
     def save records, digests, vectors
       records.each_slice(UPSERT_SLICE) do |slice|
         Embedding.upsert_all(slice.map { |record|
           {
             embeddable_type: record.class.polymorphic_name,
             embeddable_id: record.id,
-            model: MODEL,
+            model: Model.id,
             digest: digests[record],
             vector: vectors[record]
           }

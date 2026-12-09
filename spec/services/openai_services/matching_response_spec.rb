@@ -41,11 +41,11 @@ describe OpenaiServices::MatchingResponse do
     end
   end
 
-  describe 'responses of the hybrid matching' do
+  describe 'responses of the local matching' do
     let(:contribution) { create(:contribution) }
     let(:neighborhood) { create(:neighborhood) }
     let(:response) { {
-      'engine' => 'hybrid',
+      'engine' => 'local',
       'recommandations' => [
         { 'type' => 'contribution', 'id' => contribution.id.to_s, 'score' => 0.8, 'explanation' => 'Proche' },
         { 'type' => 'neighborhood', 'id' => neighborhood.id.to_s, 'score' => 0.6, 'explanation' => 'Même centre d\'intérêt' }

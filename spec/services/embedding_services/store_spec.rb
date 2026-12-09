@@ -1,34 +1,32 @@
 require 'rails_helper'
 
 describe EmbeddingServices::Store do
-  let(:client) { instance_double(OpenAI::Client) }
-  let(:store) { described_class.new(client: client) }
+  let(:store) { described_class.new }
   let(:resource) { create(:resource, name: 'Comment aider', description: 'Les premiers pas') }
-  let(:neighborhood) { create(:neighborhood, name: 'Foot', description: 'Le dimanche') }
+  let(:neighborhood) { create(:neighborhood, name: 'Football', description: 'Le dimanche') }
+  let(:backend) { EmbeddingServices::Model.backend }
 
   def vector_for text
-    [text.size.to_f] + [0.0] * (described_class::DIMENSIONS - 1)
+    HashingEmbeddingBackend.new.vector(text)
   end
 
-  before do
-    allow(client).to receive(:embeddings) do |parameters:|
-      { 'data' => parameters[:input].each_with_index.map { |text, index| { 'index' => index, 'embedding' => vector_for(text) } }.reverse }
-    end
-  end
+  before { allow(backend).to receive(:call).and_call_original }
 
   describe '#vectors_for' do
     subject { store.vectors_for([resource, neighborhood]) }
 
-    it 'embeds the records and stores their embeddings' do
-      expect(subject).to eq(resource => vector_for("Comment aider\nLes premiers pas"), neighborhood => vector_for("Foot\nLe dimanche"))
+    it 'embeds the records with the local model and stores their embeddings' do
+      expect(subject.transform_values { |vector| vector.map { |value| value.round(5) } }).to eq(
+        resource => vector_for("Comment aider\nLes premiers pas").map { |value| value.round(5) },
+        neighborhood => vector_for("Football\nLe dimanche").map { |value| value.round(5) }
+      )
 
-      expect(client).to have_received(:embeddings).once.with(parameters: {
-        model: 'text-embedding-3-small', dimensions: 512, input: ["Comment aider\nLes premiers pas", "Foot\nLe dimanche"]
-      })
+      expect(backend).to have_received(:call).once.with(["Comment aider\nLes premiers pas", "Football\nLe dimanche"])
       expect(Embedding.pluck(:embeddable_type, :embeddable_id, :model)).to match_array([
-        ['Resource', resource.id, 'text-embedding-3-small'],
-        ['Neighborhood', neighborhood.id, 'text-embedding-3-small']
+        ['Resource', resource.id, EmbeddingServices::Model.id],
+        ['Neighborhood', neighborhood.id, EmbeddingServices::Model.id]
       ])
+      expect(Embedding.first.vector.to_a.size).to eq(768)
     end
 
     context 'when there are more records than rows written per statement' do
@@ -46,8 +44,8 @@ describe EmbeddingServices::Store do
       before { store.vectors_for([resource, neighborhood]) }
 
       it 'reuses the stored embeddings' do
-        expect(subject[resource].first).to eq("Comment aider\nLes premiers pas".size)
-        expect(client).to have_received(:embeddings).once
+        expect(subject[resource]).to be_present
+        expect(backend).to have_received(:call).once
       end
     end
 
@@ -58,8 +56,9 @@ describe EmbeddingServices::Store do
       end
 
       it 'embeds this record again' do
-        expect(subject[neighborhood].first).to eq("Foot\nLe dimanche matin".size)
-        expect(client).to have_received(:embeddings).with(parameters: hash_including(input: ["Foot\nLe dimanche matin"]))
+        subject
+
+        expect(backend).to have_received(:call).with(["Football\nLe dimanche matin"])
         expect(Embedding.count).to eq(2)
       end
     end

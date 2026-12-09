@@ -52,6 +52,10 @@ gem 'sentry-ruby'
 
 # api
 gem 'ruby-openai'
+
+# semantic matching: a local embedding model (ONNX) and vectors in Postgres (pgvector)
+gem 'informers'
+gem 'neighbor'
 gem 'icalendar'
 gem 'google-api-client', '~> 0.53'
 gem 'restforce', '~> 7.6'

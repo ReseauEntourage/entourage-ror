@@ -13,7 +13,8 @@ jobs:
 
     services:
       db:
-        image: mdillon/postgis:11
+        # pgvector (semantic matching) and PostGIS: the pgvector image, PostGIS installed by a step below
+        image: pgvector/pgvector:pg16
         ports: ['5432:5432']
         env:
           POSTGRES_USER: postgres
@@ -37,6 +38,9 @@ jobs:
       with:
         ruby-version: 3.4.12
         bundler-cache: true # runs 'bundle install' and caches installed gems automatically
+
+    - name: Install PostGIS in the database container
+      run: docker exec ${{ job.services.db.id }} sh -c "apt-get update -qq && apt-get install -y -qq --no-install-recommends postgresql-16-postgis-3"
 
     - name: Setup Database
       run: |

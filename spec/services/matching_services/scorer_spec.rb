@@ -24,18 +24,21 @@ describe MatchingServices::Scorer do
   end
 
   describe '.shortlist' do
-    let(:pois) { 6.times.map { |index| candidate(type: 'poi').tap { |poi| poi.score = 0.9 - index * 0.01 } } }
-    let(:outings) { 2.times.map { |index| candidate(type: 'outing').tap { |outing| outing.score = 0.5 - index * 0.01 } } }
-    let(:resources) { 3.times.map { |index| candidate(type: 'resource').tap { |resource| resource.score = 0.3 - index * 0.01 } } }
+    let(:pois) { 6.times.map { |index| candidate(type: 'poi', similarity: 0.6).tap { |poi| poi.score = 0.9 - index * 0.01 } } }
+    let(:outings) { 2.times.map { |index| candidate(type: 'outing', similarity: 0.6).tap { |outing| outing.score = 0.5 - index * 0.01 } } }
+    let(:resources) { 3.times.map { |index| candidate(type: 'resource', similarity: 0.6).tap { |resource| resource.score = 0.3 - index * 0.01 } } }
 
     subject { described_class.shortlist(pois + outings + resources) }
 
-    it 'keeps at most 3 candidates of each type, best first' do
-      expect(subject).to eq(pois.first(3) + outings + resources.first(3))
+    it 'keeps at most 3 candidates of each type and 5 in all, best first' do
+      expect(subject).to eq(pois.first(3) + outings)
     end
 
-    it 'keeps at most 10 candidates' do
-      expect(described_class.shortlist(pois + outings + resources + resources.map(&:dup).each { |c| c.type = 'neighborhood' }).size).to eq(10)
+    it 'leaves out the candidates that are not close enough in meaning, however good their score' do
+      unrelated = candidate(type: 'outing', similarity: 0.5).tap { |outing| outing.score = 0.99 }
+      same_category = candidate(type: 'poi', similarity: 0.5, category_match: true).tap { |poi| poi.score = 0.98 }
+
+      expect(described_class.shortlist([unrelated, same_category] + resources)).to eq([same_category] + resources)
     end
   end
 end

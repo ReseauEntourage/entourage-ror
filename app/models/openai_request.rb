@@ -64,8 +64,26 @@ class OpenaiRequest < ApplicationRecord
 
   attr_accessor :forced_matching
 
+  PENDING = 'pending'.freeze
+
+  scope :pending_matching, -> { where(module_type: 'matching', status: PENDING) }
+
+  # The matching runs on our servers but not at once: loading the model costs a dyno of 1 GB or more, so the
+  # request waits (status pending) for the next run of semantic_matching:process_pending, scheduled every
+  # hour (MatchingServices::PendingProcessor). Offense still calls OpenAI.
   def run
+    return mark_pending if matching?
+
     OpenaiRequestJob.perform_later(id)
+  end
+
+  def pending?
+    status.to_s == PENDING
+  end
+
+  # a new run is due: the previous result is outdated, the matchings of the entraide are kept until the new run replaces them
+  def mark_pending
+    update_columns(status: PENDING, error: nil, run_ends_at: nil, updated_at: Time.current)
   end
 
   def safe_json_parse json_string

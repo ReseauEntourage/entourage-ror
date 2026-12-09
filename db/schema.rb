@@ -17,6 +17,7 @@ ActiveRecord::Schema[7.1].define(version: 2026_12_04_120000) do
   enable_extension "plpgsql"
   enable_extension "postgis"
   enable_extension "unaccent"
+  enable_extension "vector"
 
   # Custom types defined in this database.
   # Note that some types may not work with other database engines. Be careful if changing database.
@@ -255,7 +256,7 @@ ActiveRecord::Schema[7.1].define(version: 2026_12_04_120000) do
     t.integer "embeddable_id", null: false
     t.string "model", null: false
     t.string "digest", null: false
-    t.float "vector", null: false, array: true
+    t.vector "vector", null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.index ["embeddable_type", "embeddable_id"], name: "index_embeddings_on_embeddable_type_and_embeddable_id", unique: true
