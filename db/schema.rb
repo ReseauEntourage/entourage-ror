@@ -77,6 +77,21 @@ ActiveRecord::Schema[7.1].define(version: 2026_12_04_120000) do
     t.index ["user_goals"], name: "index_announcements_on_user_goals", using: :gin
   end
 
+  create_table "assistant_actions", force: :cascade do |t|
+    t.integer "user_id", null: false
+    t.string "idempotency_key", null: false
+    t.string "action_type", null: false
+    t.string "request_digest", null: false
+    t.string "status", default: "processing", null: false
+    t.jsonb "result", default: {}, null: false
+    t.string "subject_type"
+    t.integer "subject_id"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["subject_type", "subject_id"], name: "index_assistant_actions_on_subject"
+    t.index ["user_id", "idempotency_key"], name: "index_assistant_actions_on_user_id_and_idempotency_key", unique: true
+  end
+
   create_table "categories", id: :serial, force: :cascade do |t|
     t.datetime "created_at", precision: nil
     t.datetime "updated_at", precision: nil
