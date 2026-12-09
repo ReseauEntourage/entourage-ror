@@ -122,12 +122,6 @@ class MemberMailer < MailjetMailer
                   }
   end
 
-  def onboarding_day_8(user)
-    mailjet_email to: user,
-                  template_id: 452755,
-                  campaign_name: 'onboarding_j_8'
-  end
-
   def unseen_video_day_5(user)
     welcome_video = Resource.find_by(tag: :welcome)
     return unless welcome_video
