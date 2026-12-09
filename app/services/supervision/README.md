@@ -36,7 +36,13 @@ page shows the cause. Controller: `Admin::SupervisionController`; services: this
 
 ## When is each indicator computed?
 
-The emails page is a daily snapshot because its source is a slow external API (5 to 10 s). The other
+The emails page is a daily snapshot because its source is a slow external API (5 to 10 s). It tracks the campaigns
+of the registry `MailCampaigns` (`app/services/mail_campaigns.rb`), and only them: each has a row (even one that never
+sent), flagged *silencieux* when it sent nothing for longer than its `silence_after`, and the retired campaigns are
+ignored. A campaign that Mailjet receives but that is in neither list is shown apart for 30 days after its last send.
+Adding an email to the code means adding its entry to the registry: `spec/services/mail_campaigns_spec.rb` fails
+otherwise. The `silence_after` values are guesses to adjust (the quiet periods seen in normal operation, with a margin).
+The other
 indicators read the database in a few tens of milliseconds, and most are only useful "now": a stuck
 push queue, a lock, a long query, a failing provider. A daily snapshot would hide for hours a problem
 that appeared, or show one that is already solved. So:

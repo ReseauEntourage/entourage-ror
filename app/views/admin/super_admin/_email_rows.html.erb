@@ -1,0 +1,48 @@
+<table class="custom-table">
+  <thead>
+    <th>État</th>
+    <th>Campagne</th>
+    <th>Attendu</th>
+    <th>Dernier envoi</th>
+    <th>Dernier envoi : échecs</th>
+    <th>Messages analysés</th>
+    <th>Livrés</th>
+    <th>Échecs</th>
+    <th>Refusés</th>
+    <th>En attente</th>
+    <th>Dernier échec</th>
+  </thead>
+  <% rows.each do |row| %>
+    <% campaign = MailCampaigns.find(row.name) %>
+    <tr>
+      <td>
+        <% label, css = { ok: ['OK', 'success'], warning: ['Partiel', 'warning'], silent: ['Silencieux', 'warning'], error: ['Échec', 'danger'] }.fetch(row.state) %>
+        <span class="label label-<%= css %>"><%= label %></span>
+      </td>
+      <td>
+        <%= row.name %>
+        <% if campaign %><br><small class="text-muted"><%= campaign.trigger %></small><% end %>
+      </td>
+      <td>
+        <% if row.silence_after %>
+          au moins tous les <%= (row.silence_after / 1.day).round %> j
+        <% else %>
+          —
+        <% end %>
+      </td>
+      <td><%= row.last_sent_at ? l(row.last_sent_at, format: :short) : 'Jamais' %></td>
+      <td><%= row.last_run_failed %> / <%= row.last_run_total %></td>
+      <td><%= row.total %></td>
+      <td><%= row.delivered %></td>
+      <td><%= row.failed %></td>
+      <td><%= row.rejected %></td>
+      <td><%= row.pending %></td>
+      <td>
+        <% if row.failed.positive? %>
+          <%= l(row.last_failure_at, format: :short) %><br>
+          <small><%= row.last_failure_reason %></small>
+        <% end %>
+      </td>
+    </tr>
+  <% end %>
+</table>
