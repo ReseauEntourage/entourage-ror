@@ -194,6 +194,86 @@ RSpec.describe NextSteps::Providers do
     end
   end
 
+  describe 'offers answering a need' do
+    before { locate!(user) }
+
+    # the test model compares words (spec/support/embedding_backend.rb)
+    let!(:solicitation) { create(:solicitation, user: user, title: 'Laver mon linge', description: '', section_list: ['services'], latitude: 48.86, longitude: 2.3522) }
+    let(:need) { NextSteps::Need.for(user) }
+
+    def offer title, section, **attributes
+      create(:contribution, title: title, description: '', section_list: [section], latitude: 48.86, longitude: 2.3522, **attributes)
+    end
+
+    def embed! *records
+      EmbeddingServices::Store.new.vectors_for([solicitation] + records)
+    end
+
+    let!(:laundry_elsewhere) { offer('Laver votre linge chaque semaine', 'hygiene') }
+    let!(:printing) { offer('Imprimer vos documents', 'services') }
+    let!(:folding) { offer('Linge plié', 'services') }
+    let!(:folding_elsewhere) { offer('Linge plié', 'equipment') }
+
+    context 'with the semantic matching on' do
+      before do
+        allow(MatchingServices::Policy).to receive(:enabled?).and_return(true)
+        embed!(laundry_elsewhere, printing, folding, folding_elsewhere)
+      end
+
+      it 'suggests the offers close in meaning, the closest first, whatever the section the author picked' do
+        expect(targets('need_contribution').map(&:id)).to eq([laundry_elsewhere.id, folding.id])
+      end
+
+      it 'no longer suggests an offer of the same section that does not answer the need' do
+        expect(targets('need_contribution')).not_to include(printing)
+      end
+
+      it 'asks more of an offer of another section' do
+        expect(targets('need_contribution')).not_to include(folding_elsewhere)
+      end
+
+      it 'only suggests offers of less than 30 days' do
+        laundry_elsewhere.update_column(:created_at, 31.days.ago)
+
+        expect(targets('need_contribution')).not_to include(laundry_elsewhere)
+      end
+
+      it 'scores the meaning, the section and the distance' do
+        candidate = providers.candidates('need_contribution').first
+
+        expect(candidate.score_components).to include(meaning: be > 0.55, section: 0, distance: be > 0.9)
+        expect(candidate.distance_km).to be < 1
+      end
+
+      it 'suggests nothing while the need has no meaning yet' do
+        Embedding.where(embeddable_id: solicitation.id).delete_all
+
+        expect(targets('need_contribution')).to be_empty
+      end
+
+      it 'leaves out the offers that have no meaning yet' do
+        Embedding.where(embeddable_id: laundry_elsewhere.id).delete_all
+
+        expect(targets('need_contribution')).to eq([folding])
+      end
+
+      it 'gives the reason of the need first' do
+        allow(NextSteps::Need).to receive(:for).and_return(need)
+
+        choice = NextSteps::Selector.new(user).hero
+
+        expect(choice.type).to eq('need_contribution')
+        expect(choice.candidate.reason_codes).to eq(%w[answers_your_need near_you])
+      end
+    end
+
+    context 'with the semantic matching off' do
+      it 'suggests the offers of the sections of the need, as before' do
+        expect(targets('need_contribution')).to contain_exactly(printing, folding)
+      end
+    end
+  end
+
   describe 'contents (4.5)' do
     let!(:resources) { create_list(:resource, 4) }
 

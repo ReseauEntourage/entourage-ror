@@ -25,6 +25,7 @@ RSpec.describe Matchable, type: :module do
 
   describe '#match_on_save' do
     before do
+      allow(MatchingServices::Policy).to receive(:enabled?).and_return(true)
       allow(action).to receive(:matchable_field_changed?).and_return(true)
       allow_any_instance_of(Matchable::MatchStruct).to receive(:on_save)
     end
@@ -39,6 +40,24 @@ RSpec.describe Matchable, type: :module do
       expect_any_instance_of(Matchable::MatchStruct).not_to receive(:on_save)
       action.save!
     end
+
+    it 'does nothing while the semantic matching is off' do
+      allow(MatchingServices::Policy).to receive(:enabled?).and_return(false)
+      expect_any_instance_of(Matchable::MatchStruct).not_to receive(:on_save)
+      action.save!
+    end
+  end
+
+  describe '#forget_meaning' do
+    before { EmbeddingServices::Store.new.vectors_for([action]) }
+
+    it 'deletes the embedding of an entraide when it is closed' do
+      expect { action.update!(status: :closed) }.to change { Embedding.where(embeddable_id: action.id).count }.from(1).to(0)
+    end
+
+    it 'keeps it while the entraide is open' do
+      expect { action.update!(title: 'Je donne un manteau') }.not_to change(Embedding, :count)
+    end
   end
 
   describe 'MatchStruct' do
@@ -52,6 +71,16 @@ RSpec.describe Matchable, type: :module do
 
         it 'does not create a new openai_request' do
           expect { match_struct.on_save }.not_to change(OpenaiRequest, :count)
+        end
+
+        it 'queues the matching again for the next run of semantic_matching:process_pending' do
+          openai_request.update_columns(status: 'success', run_ends_at: Time.current)
+          expect(OpenaiRequestJob).not_to receive(:perform_later)
+
+          match_struct.on_save
+
+          expect(openai_request.reload).to be_pending
+          expect(openai_request.run_ends_at).to be_nil
         end
       end
 

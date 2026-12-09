@@ -174,11 +174,66 @@ module NextSteps
       rank_actions(user.is_ask_for_help? ? Contribution : Solicitation)
     end
 
-    # Offers of the need's sections (need mode).
+    # Offers answering the need (need mode).
+    # - semantic matching on: the offers of the zone, of less than 30 days, whose meaning is close to the
+    #   need's, whatever their section (MatchingServices::Policy). None while the need has no meaning yet:
+    #   an offer of the same section is not suggested when nothing says it answers the need;
+    # - off: the offers of the need's sections, as before.
     def need_contribution_candidates
       return [] unless need&.sections.present?
+      return rank_actions(Contribution, sections: need.sections) unless MatchingServices::Policy.enabled?
+      return [] unless need.semantic?
 
-      rank_actions(Contribution, sections: need.sections)
+      rank_offers_by_meaning
+    end
+
+    # weight of the distance in the rank of the offers close in meaning: it only breaks ties
+    MEANING_DISTANCE_WEIGHT = 0.1
+
+    def rank_offers_by_meaning
+      return [] unless located?
+
+      similarity = Embedding.similarity_sql(need.vector)
+
+      offers = Contribution
+        .active
+        .where(bounding_box_sql)
+        .where('entourages.created_at >= ?', exclusions.now - MatchingServices::Policy::MAX_OFFER_AGE)
+        .where.not(user_id: [user.id] + exclusions.blocked_user_ids)
+        .where.not(id: exclusions.excluded_target_ids('action'))
+        .joins(:embedding)
+        .merge(Embedding.current)
+        .where("#{similarity} >= ?", MatchingServices::Policy.minimum)
+        .select('entourages.*', "#{similarity} AS similarity")
+        .reorder(Arel.sql('similarity DESC, entourages.created_at DESC'))
+        .limit(LIMIT)
+        .to_a
+
+      exclusions.joined_action_ids(offers.map(&:id))
+      exclusions.preload_private_messages(offers.map(&:user_id))
+      sections = tags_by_id('Entourage', 'sections', offers.map(&:id))
+
+      candidates = offers.reject { |offer| exclusions.answered_action?(offer) }.filter_map do |offer|
+        same_section = (sections.fetch(offer.id, []) & need.sections).any?
+        next unless MatchingServices::Policy.close_enough?(offer.similarity, same_category: same_section)
+
+        meaning_candidate(offer, same_section)
+      end
+
+      candidates.each_with_index.sort_by { |candidate, index| [-candidate.score, index] }.map(&:first)
+    end
+
+    def meaning_candidate offer, same_section
+      candidate = Candidate.for_record('action', offer)
+      candidate.distance_km = Geocoder::Calculations.distance_between(
+        [user.latitude, user.longitude], [offer.latitude, offer.longitude], units: :km
+      )
+      travel_distance = UserService.travel_distance(user: user).to_f
+      distance = travel_distance.positive? ? 1 - [candidate.distance_km / travel_distance, 1].min : 0
+
+      candidate.score_components = { meaning: offer.similarity.to_f.round(3), section: same_section ? 1 : 0, distance: distance }
+      candidate.score = MatchingServices::Policy.rank(offer.similarity, same_category: same_section) + MEANING_DISTANCE_WEIGHT * distance
+      candidate
     end
 
     def rank_actions klass, sections: nil
@@ -270,11 +325,15 @@ module NextSteps
 
     # interests of each record, from the taggings, in one query
     def interests_by_id taggable_type, ids
+      tags_by_id(taggable_type, 'interests', ids)
+    end
+
+    def tags_by_id taggable_type, context, ids
       return {} if ids.empty?
 
       ActsAsTaggableOn::Tagging
         .joins(:tag)
-        .where(context: 'interests', taggable_type: taggable_type, taggable_id: ids)
+        .where(context: context, taggable_type: taggable_type, taggable_id: ids)
         .pluck(:taggable_id, 'tags.name')
         .group_by(&:first)
         .transform_values { |pairs| pairs.map(&:last) }

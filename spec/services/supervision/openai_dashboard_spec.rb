@@ -41,12 +41,29 @@ describe Supervision::OpenaiDashboard do
   end
 
   it 'reports the requests that never started as stuck' do
-    request(status: nil, at: now - 1.hour)
-    request(status: nil, at: now - 1.minute)
-    3.times { request }
+    request(module_type: 'offense', status: nil, at: now - 1.hour)
+    request(module_type: 'offense', status: nil, at: now - 1.minute)
+    3.times { request(module_type: 'offense') }
 
     expect(result.lines.first.stuck).to eq 1
     expect(result.state).to eq :warning
+  end
+
+  it 'lets the matchings wait for the hourly run before reporting them as stuck' do
+    request(status: 'pending', at: now - 1.hour)
+    request(status: 'pending', at: now - 3.hours)
+    3.times { request }
+
+    expect(result.lines.first.stuck).to eq 1
+  end
+
+  it 'counts a matching queued again after an edit from its last update' do
+    OpenaiRequest.insert_all([{
+      instance_type: 'Entourage', instance_id: 424_242, instance_class: 'Entourage', module_type: 'matching',
+      status: 'pending', created_at: now - 3.days, updated_at: now - 5.minutes
+    }])
+
+    expect(result.lines.first.stuck).to eq 0
   end
 
   it 'reports each module on its own, the worst first' do

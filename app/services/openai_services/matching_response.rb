@@ -11,7 +11,7 @@ module OpenaiServices
   # }
 
   class MatchingResponse < BasicResponse
-    TYPES = %w{contribution solicitation outing resource poi}
+    TYPES = %w{contribution solicitation outing neighborhood resource poi}
 
     def valid?
       recommandations.any?
@@ -19,6 +19,16 @@ module OpenaiServices
 
     def display_result
       recommandations.count
+    end
+
+    # MatchingServices::Performer stores the recommandations themselves, not the message of an assistant:
+    # "local" since the matching runs on our servers, "hybrid" for the runs of its first version (preprod)
+    ENGINES = %w[local hybrid].freeze
+
+    def parsed_response
+      return @response if @response.is_a?(Hash) && ENGINES.include?(@response['engine'])
+
+      super
     end
 
     def recommandations

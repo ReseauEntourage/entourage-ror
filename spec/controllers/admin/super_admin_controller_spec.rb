@@ -44,6 +44,30 @@ describe Admin::SuperAdminController do
         expect(response.body).to include('papotages_invitation_j7', 'error in template language: outing.address', 'label-danger', 'label-success')
       end
 
+      it 'flags a silent campaign with its rhythm and its trigger, and lists apart the campaigns outside the registry' do
+        silent = row.dup.tap do |r|
+          r.name = 'first_steps_papotages_invitation'
+          r.total = r.delivered = r.last_run_total = 0
+          r.last_sent_at = nil
+          r.silent = true
+          r.silence_after = 14.days.to_i
+        end
+        unknown = row.dup.tap { |r| r.name = 'mystery_campaign'; r.unregistered = true }
+        allow(MailjetDashboardService).to receive(:call).and_return(result.tap { |r| r.rows = [silent, row, unknown] })
+
+        get :emails
+
+        expect(response.body).to include('Silencieux', 'au moins tous les 14 j', 'Jamais', 'send_papotages_invitation_email', 'Campagnes hors registre', 'mystery_campaign')
+        expect(response.body.index('Campagnes hors registre')).to be < response.body.index('mystery_campaign')
+        expect(response.body.index('first_steps_papotages_invitation')).to be < response.body.index('Campagnes hors registre')
+      end
+
+      it 'has no section for the campaigns outside the registry when there are none' do
+        get :emails
+
+        expect(response.body).not_to include('Campagnes hors registre')
+      end
+
       it 'recomputes on demand, then shows the page' do
         expect(MailjetDashboardService).to receive(:call).with(refresh: true).and_return(result)
 

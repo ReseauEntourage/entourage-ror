@@ -1,0 +1,59 @@
+# Fictitious entraides used to calibrate the semantic matching (model choice, threshold).
+# No real data: titles and descriptions were written for this file. Some sections are
+# deliberately wrong, as users sometimes pick the wrong one.
+#
+# For each request:
+# - relevant: offers that answer the request
+# - related: offers on the same topic that do not answer it; left out of the metrics
+# Every other offer is unrelated to the request.
+#
+# Run: bin/rails semantic_matching:calibrate
+
+offers:
+  o1: { section: services, title: "Je propose de faire votre lessive", description: "J'ai une machine à laver et un sèche-linge, je peux laver votre linge une fois par semaine." }
+  o2: { section: services, title: "Laverie : je vous accompagne et je paie la machine", description: "Je peux vous retrouver à la laverie du quartier le samedi matin." }
+  o3: { section: hygiene, title: "Lessive solidaire", description: "Déposez votre sac de linge, je vous le rends propre et plié le lendemain." }
+  o4: { section: equipment, title: "Je donne une machine à laver", description: "Machine à laver qui fonctionne, à venir chercher." }
+  o5: { section: services, title: "Impression de documents", description: "J'ai une imprimante, je peux imprimer vos CV, attestations, billets." }
+  o6: { section: equipment, title: "Je donne un sac de couchage", description: "Duvet grand froid, très bon état." }
+  o7: { section: clothes, title: "Baskets homme pointure 43", description: "Quasiment neuves, à donner." }
+  o8: { section: social, title: "Un café pour discuter ?", description: "Je suis retraitée, j'aime papoter, on peut se retrouver au café en bas de chez moi." }
+  o9: { section: services, title: "Aide pour les papiers administratifs", description: "Ancienne assistante sociale, je peux aider pour la CAF, la CPAM, France Travail." }
+  o10: { section: equipment, title: "Je donne un chargeur de téléphone", description: "Chargeur USB-C et une batterie externe." }
+  o11: { section: hygiene, title: "Produits d'hygiène à donner", description: "Savon, shampoing, brosses à dents, serviettes hygiéniques." }
+  o12: { section: clothes, title: "Manteau chaud homme taille L", description: "Doudoune noire, bon état." }
+  o13: { section: services, title: "Je garde vos affaires", description: "Je peux garder un sac ou une valise chez moi pendant la journée." }
+  o14: { section: social, title: "Cours de français", description: "Professeur à la retraite, je donne des cours de français langue étrangère, gratuitement." }
+  o15: { section: social, title: "Cours de guitare", description: "J'apprends la guitare aux débutants." }
+  o16: { section: equipment, title: "Livres pour enfants à donner", description: "Une vingtaine de livres de 3 à 8 ans." }
+  o17: { section: services, title: "Je cuisine un repas chaud", description: "Je peux préparer un repas et vous l'apporter le dimanche." }
+  o18: { section: services, title: "Je peux recharger votre téléphone", description: "Passez à la boutique, je recharge votre portable gratuitement." }
+  o19: { section: services, title: "Je vous accompagne à vos rendez-vous médicaux", description: "" }
+  o20: { section: hygiene, title: "Coupe de cheveux offerte", description: "Coiffeuse, je coupe gratuitement le lundi." }
+  o21: { section: services, title: "Je répare les vélos", description: "Petites réparations, crevaisons, freins." }
+  o22: { section: clothes, title: "Je donne des vêtements de bébé", description: "Taille 0-12 mois." }
+  o23: { section: hygiene, title: "Une douche chaude chez moi", description: "Je mets ma salle de bain à disposition le matin, serviette fournie." }
+  o24: { section: services, title: "Repassage de vos vêtements", description: "Je repasse vos chemises et pantalons." }
+  o25: { section: services, title: "Promenade avec votre chien", description: "" }
+  o26: { section: services, title: "Aide pour écrire un CV", description: "Je relis et j'améliore votre CV et votre lettre de motivation." }
+  o27: { section: equipment, title: "Je donne une tente", description: "Tente 2 places, montée une fois." }
+
+requests:
+  r1: { section: services, title: "Laver mon linge", description: "", relevant: [o1, o2, o3], related: [o4, o24] }
+  r2: { section: equipment, title: "Besoin d'une machine pour laver mes vêtements", description: "Je dors dans ma voiture et je n'ai pas accès à une laverie.", relevant: [o1, o2, o3], related: [o4, o24] }
+  r3: { section: services, title: "Imprimer mon CV", description: "J'ai un entretien jeudi, il me faut 3 exemplaires.", relevant: [o5], related: [o26] }
+  r4: { section: equipment, title: "Duvet", description: "Il commence à faire très froid la nuit.", relevant: [o6], related: [o12, o27] }
+  r5: { section: clothes, title: "Chaussures", description: "Mes chaussures sont trouées, je fais du 43.", relevant: [o7], related: [] }
+  r6: { section: social, title: "Parler à quelqu'un", description: "Je me sens seul depuis que je suis arrivé dans le quartier.", relevant: [o8], related: [o14] }
+  r7: { section: services, title: "Dossier CAF", description: "Je ne comprends pas le courrier de la CAF, besoin d'aide pour répondre.", relevant: [o9], related: [] }
+  r8: { section: equipment, title: "Recharger mon portable", description: "", relevant: [o10, o18], related: [] }
+  r9: { section: hygiene, title: "Savon et dentifrice", description: "", relevant: [o11], related: [] }
+  r10: { section: clothes, title: "Il me faut un blouson", description: "Je n'ai qu'un pull pour l'hiver, taille L.", relevant: [o12], related: [] }
+  r11: { section: services, title: "Laisser mon sac quelque part", description: "J'ai un rendez-vous à la mairie et je ne peux pas y aller avec toutes mes affaires.", relevant: [o13], related: [] }
+  r12: { section: social, title: "Apprendre le français", description: "Je suis arrivé d'Afghanistan il y a 6 mois.", relevant: [o14], related: [] }
+  r13: { section: hygiene, title: "Me laver", description: "Je n'ai pas pu prendre de douche depuis une semaine.", relevant: [o23], related: [o11] }
+  r14: { section: services, title: "Manger un repas chaud", description: "", relevant: [o17], related: [] }
+  r15: { section: equipment, title: "Mon vélo est cassé", description: "C'est mon seul moyen pour aller travailler.", relevant: [o21], related: [] }
+  r16: { section: clothes, title: "Habits pour mon bébé", description: "Ma fille a 6 mois.", relevant: [o22], related: [] }
+  r17: { section: services, title: "Rdv chez le médecin", description: "J'ai peur d'y aller seule, quelqu'un peut m'accompagner ?", relevant: [o19], related: [] }
+  r18: { section: hygiene, title: "lavage vetement", description: "", relevant: [o1, o2, o3], related: [o4, o24] }

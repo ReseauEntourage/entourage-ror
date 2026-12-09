@@ -150,7 +150,8 @@ module NextSteps
     end
 
     def component_reason candidate
-      components = (candidate.score_components || {}).select { |_, value| value.to_f.positive? }
+      # only the components that have a reason: an offer answering a need also carries its meaning and section
+      components = (candidate.score_components || {}).slice(*COMPONENT_REASONS.keys).select { |_, value| value.to_f.positive? }
       # no reason mentions the distance of a group (PM, 25/11/2026); the distance
       # still ranks the groups
       components = components.except(:distance) if candidate.kind == 'neighborhood'

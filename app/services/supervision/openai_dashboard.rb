@@ -6,7 +6,10 @@ module Supervision
   # One request is created per record (unique index on the instance) and processed by
   # OpenaiRequestJob, which never retries: a request that failed stays failed, and one
   # whose job died before the performer started (missing assistant configuration, for
-  # example) stays without status forever, which is reported as "stuck".
+  # example) stays without status forever, which is reported as "stuck". A matching request
+  # is processed by the hourly semantic_matching:process_pending: it waits "pending", and is
+  # stuck only when that task has not run for a while (updated_at: a request queued again
+  # after an edit is not stuck at once).
   #
   # openai_requests has no index on created_at: the window is bounded by ids (IdWindow).
   # The last success is looked for backwards from the most recent request.
@@ -15,6 +18,9 @@ module Supervision
     MAX_ROWS = 50_000
     # a request without result for longer than this is stuck
     STUCK_AFTER = 15.minutes
+    # the matchings wait for the hourly run of semantic_matching:process_pending (MatchingServices::PendingProcessor):
+    # stuck after two runs missed
+    MATCHING_STUCK_AFTER = 150.minutes
     TOP_ERRORS = 10
 
     Line = Struct.new(
@@ -55,13 +61,14 @@ module Supervision
 
     def lines(scope)
       stuck_before = @now - STUCK_AFTER
+      matching_stuck_before = @now - MATCHING_STUCK_AFTER
 
       scope.group(:module_type).pluck(
         :module_type,
         Arel.sql('count(*)'),
         Arel.sql("count(*) FILTER (WHERE status = 'success')"),
         Arel.sql("count(*) FILTER (WHERE status = 'error')"),
-        Arel.sql(ActiveRecord::Base.sanitize_sql_array(["count(*) FILTER (WHERE status IS DISTINCT FROM 'success' AND status IS DISTINCT FROM 'error' AND created_at < ?)", stuck_before])),
+        Arel.sql(ActiveRecord::Base.sanitize_sql_array(["count(*) FILTER (WHERE status IS DISTINCT FROM 'success' AND status IS DISTINCT FROM 'error' AND updated_at < (CASE WHEN module_type = 'matching' THEN ?::timestamp ELSE ?::timestamp END))", matching_stuck_before, stuck_before])),
         Arel.sql('max(created_at)'),
         Arel.sql("max(run_ends_at) FILTER (WHERE status = 'error')")
       ).map do |module_type, total, success, error, stuck, last_request_at, last_error_at|

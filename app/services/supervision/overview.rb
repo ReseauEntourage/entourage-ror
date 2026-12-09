@@ -135,12 +135,22 @@ module Supervision
       MailjetDashboardService.read_snapshot
     end
 
+    # Only the campaigns of the registry: one that is not (MailCampaigns) is listed on the emails
+    # page, not worth an alert.
     def emails_issues(result)
-      result.rows.reject { |row| row.state == :ok }.map do |row|
+      result.rows.reject { |row| row.unregistered || row.state == :ok }.map do |row|
+        next silent_campaign_issue(row) if row.state == :silent
+
         detail = "#{row.last_run_failed} échec(s) sur #{row.last_run_total} au dernier envoi (#{helpers.sv_time(row.last_sent_at)})"
         detail += " : #{row.last_failure_reason}" if row.last_failure_reason.present?
         issue(row.state, "Campagne #{row.name}", detail)
       end
+    end
+
+    def silent_campaign_issue(row)
+      expected = "attendu au moins tous les #{(row.silence_after.to_i / 1.day).round} jours"
+      detail = row.last_sent_at ? "Dernier envoi #{helpers.sv_time(row.last_sent_at)}, #{expected}" : "Jamais envoyée, #{expected}"
+      issue(:warning, "Campagne #{row.name} : aucun envoi récent", detail)
     end
 
     def sms_issues(result)

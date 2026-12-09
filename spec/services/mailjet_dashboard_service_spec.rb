@@ -24,8 +24,19 @@ describe MailjetDashboardService do
     stub_request(:get, "#{api}/messagehistory/#{message_id}").to_return(body: { 'Data' => events }.to_json)
   end
 
+  def campaign(name, silence_after = nil)
+    MailCampaigns::Campaign.new(name: name, trigger: 'test', silence_after: silence_after, templates: [])
+  end
+
+  # the registry of the examples (the real one is checked by mail_campaigns_spec.rb); without
+  # it every campaign is unregistered, which still lists those that sent something recently
+  let(:registry) { [] }
+
   before do
     stub_const('ENV', ENV.to_hash.merge('MAILJET_API_KEY' => 'k', 'MAILJET_SECRET_KEY' => 's'))
+    stub_const('MailCampaigns::ACTIVE', registry)
+    # the suite resets Timecop before each example: freeze in a before, not an around
+    Timecop.freeze(Time.zone.parse('2026-12-09 08:00:00 UTC'))
     # $redis is the local Redis (not a fake): only remove our own key
     $redis.del(described_class::CACHE_KEY)
   end
@@ -242,6 +253,124 @@ describe MailjetDashboardService do
         allow($redis).to receive(:set).and_raise(Redis::CannotConnectError)
 
         expect(described_class.call.rows.map(&:name)).to eq ['papotages_invitation_j7']
+      end
+    end
+
+    describe 'the registry of the campaigns' do
+      let(:registry) do
+        [campaign('welcome', 3.days), campaign('planning_hebdo', 8.days), campaign('badge_warning_voix_presente'), campaign('never_sent', 1.day)]
+      end
+
+      def row(name)
+        result.rows.find { |r| r.name == name }
+      end
+
+      context 'when a tracked campaign has sent nothing for longer than its rhythm' do
+        before do
+          stub_campaigns(10 => 'welcome', 11 => 'planning_hebdo')
+          stub_messages(10, [message(1, 'sent', '2026-12-04T09:00:00Z')]) # 4 days ago, expected every 3
+          stub_messages(11, [message(2, 'sent', '2026-12-08T08:00:00Z')]) # 1 day ago, expected every 8
+        end
+
+        it 'is silent, with its rhythm' do
+          expect(row('welcome')).to have_attributes(state: :silent, silent: true, silence_after: 3.days.to_i, unregistered: false)
+        end
+
+        it 'leaves a campaign that sent within its rhythm ok' do
+          expect(row('planning_hebdo')).to have_attributes(state: :ok, silent: false, silence_after: 8.days.to_i)
+        end
+      end
+
+      context 'when a tracked campaign has never sent anything' do
+        before { stub_campaigns(10 => 'welcome') && stub_messages(10, [message(1, 'sent', '2026-12-09T07:00:00Z')]) }
+
+        it 'has a row anyway: silent when it has a rhythm, ok when it has not' do
+          expect(row('never_sent')).to have_attributes(state: :silent, last_sent_at: nil, total: 0, last_run_total: 0, silence_after: 1.day.to_i)
+          expect(row('badge_warning_voix_presente')).to have_attributes(state: :ok, last_sent_at: nil, silence_after: nil)
+        end
+      end
+
+      context 'when a campaign is silent and its last run was blocked by the template' do
+        before do
+          stub_campaigns(10 => 'welcome')
+          stub_messages(10, [message(1, 'blocked', '2026-12-01T09:00:00Z', 18)])
+          stub_history(1, [{ 'EventType' => 'blocked', 'State' => 'error in template language', 'Comment' => '' }])
+        end
+
+        it 'shows the failure first' do
+          expect(row('welcome')).to have_attributes(state: :error, silent: true)
+        end
+      end
+
+      context 'when a campaign is silent and only partly failed' do
+        before do
+          stub_campaigns(10 => 'welcome')
+          stub_messages(10, [
+            message(3, 'blocked', '2026-12-01T09:00:02Z', 18),
+            message(2, 'sent', '2026-12-01T09:00:01Z'),
+            message(1, 'sent', '2026-12-01T09:00:00Z')
+          ])
+          stub_history(3, [{ 'EventType' => 'blocked', 'State' => 'error in template language', 'Comment' => '' }])
+        end
+
+        it('keeps the failure before the silence') { expect(row('welcome').state).to eq :warning }
+      end
+
+      context 'when Mailjet lists a retired campaign' do
+        before do
+          stub_campaigns(10 => 'relance_j_20', 11 => 'onboarding_j_14', 12 => 'welcome')
+          stub_messages(12, [message(1, 'sent', '2026-12-09T07:00:00Z')])
+        end
+
+        it 'ignores it, without even reading its messages' do
+          expect(result.rows.map(&:name)).not_to include('relance_j_20', 'onboarding_j_14')
+          expect(a_request(:get, "#{api}/message").with(query: hash_including('CampaignID' => '10'))).not_to have_been_made
+          expect(a_request(:get, "#{api}/message").with(query: hash_including('CampaignID' => '11'))).not_to have_been_made
+        end
+      end
+
+      context 'when Mailjet lists campaigns that are in no list' do
+        before do
+          stub_campaigns(10 => 'recent_unknown', 11 => 'old_unknown', 12 => 'empty_unknown')
+          stub_messages(10, [message(1, 'sent', '2026-12-01T09:00:00Z')])
+          stub_messages(11, [message(2, 'sent', '2026-10-01T09:00:00Z')]) # more than 30 days ago
+          stub_messages(12, [])
+        end
+
+        it 'lists only those that sent something recently, as unregistered' do
+          expect(result.rows.select(&:unregistered).map(&:name)).to eq ['recent_unknown']
+          expect(row('recent_unknown')).to have_attributes(state: :ok, silent: false, silence_after: nil)
+        end
+      end
+
+      context 'when a campaign exists twice in Mailjet under the same name' do
+        before do
+          stub_campaigns(10 => 'welcome', 11 => 'welcome')
+          stub_messages(10, [message(1, 'sent', '2026-11-20T09:00:00Z')])
+          stub_messages(11, [message(2, 'sent', '2026-12-09T07:00:00Z')])
+        end
+
+        it 'is one row, whose last send is the latest of both' do
+          expect(result.rows.count { |r| r.name == 'welcome' }).to eq 1
+          expect(row('welcome')).to have_attributes(total: 2, state: :ok, last_sent_at: Time.zone.parse('2026-12-09T07:00:00Z'))
+        end
+      end
+
+      context 'when the snapshot is stored then read back' do
+        before do
+          stub_campaigns(10 => 'welcome', 11 => 'recent_unknown')
+          stub_messages(10, [message(1, 'sent', '2026-12-04T09:00:00Z')])
+          stub_messages(11, [message(2, 'sent', '2026-12-08T09:00:00Z')])
+        end
+
+        it 'keeps the silence and the registry flags' do
+          described_class.call
+          stored = described_class.call.rows
+
+          expect(stored.find { |r| r.name == 'welcome' }).to have_attributes(state: :silent, silence_after: 3.days.to_i, unregistered: false)
+          expect(stored.find { |r| r.name == 'recent_unknown' }).to have_attributes(unregistered: true)
+          expect(stored.find { |r| r.name == 'never_sent' }).to have_attributes(state: :silent, last_sent_at: nil)
+        end
       end
     end
 

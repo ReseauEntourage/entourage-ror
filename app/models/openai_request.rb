@@ -3,7 +3,7 @@ class OpenaiRequest < ApplicationRecord
 
   # when adding a new module_type, it would be required to:
   # 1. create a new openai_assistant instance
-  # 2. create a class that inherits from BasicPerformer. Check MatchingPerformer for example
+  # 2. create a class that inherits from BasicPerformer. Check OffensePerformer for example
   # 3. add this class to performer_instance method
   # 4. create a response class that inherits from BasicResponse. Check MatchingResponse for evample
   # 5. add this class to performer_response method
@@ -56,7 +56,7 @@ class OpenaiRequest < ApplicationRecord
   # add module_type case if needed
   def performer_instance
     if matching?
-      OpenaiServices::MatchingPerformer.new(openai_request: self)
+      MatchingServices::Performer.new(openai_request: self)
     elsif offense?
       OpenaiServices::OffensePerformer.new(openai_request: self)
     end
@@ -64,8 +64,26 @@ class OpenaiRequest < ApplicationRecord
 
   attr_accessor :forced_matching
 
+  PENDING = 'pending'.freeze
+
+  scope :pending_matching, -> { where(module_type: 'matching', status: PENDING) }
+
+  # The matching runs on our servers but not at once: loading the model costs a dyno of 1 GB or more, so the
+  # request waits (status pending) for the next run of semantic_matching:process_pending, scheduled every
+  # hour (MatchingServices::PendingProcessor). Offense still calls OpenAI.
   def run
+    return mark_pending if matching?
+
     OpenaiRequestJob.perform_later(id)
+  end
+
+  def pending?
+    status.to_s == PENDING
+  end
+
+  # a new run is due: the previous result is outdated, the matchings of the entraide are kept until the new run replaces them
+  def mark_pending
+    update_columns(status: PENDING, error: nil, run_ends_at: nil, updated_at: Time.current)
   end
 
   def safe_json_parse json_string
