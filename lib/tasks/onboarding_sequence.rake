@@ -21,10 +21,6 @@ namespace :onboarding_sequence do
     # only run at or after target hour
     next unless ([current_run_at.hour, current_run_at.min] <=> target_hour) >= 0
 
-    # at_day 8, after: :registration do |user|
-    #   MemberMailer.onboarding_day_8(user).deliver_later
-    # end
-
     welcome_video = Resource.find_by(tag: :welcome)
 
     at_day 5, after: :registration do |user|
