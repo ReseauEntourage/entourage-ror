@@ -13,13 +13,15 @@
         Source : API Mailjet, analyse des <%= MailjetDashboardService::MESSAGES_PER_CAMPAIGN %> messages les plus récents de chaque campagne.
         <% if @fetched_at %>Calcul mis en cache 1 jour (recalculé chaque jour par une tâche planifiée), relevé le <%= l(@fetched_at, format: :short) %>.<% end %>
         Les newsletters et workflows gérés dans Mailjet ne sont pas listés.
+        Seules les campagnes du registre (<code>app/services/mail_campaigns.rb</code>) sont suivies : les campagnes retirées sont ignorées.
       </p>
 
       <p>
         <span class="label label-success">OK</span> aucun échec lors du dernier envoi ·
         <span class="label label-warning">Partiel</span> une partie du dernier envoi a échoué ·
         <span class="label label-danger">Échec</span> la moitié ou plus du dernier envoi a échoué
-        (échec = message bloqué à cause du gabarit : variable manquante, gabarit vide ou non publié).
+        (échec = message bloqué à cause du gabarit : variable manquante, gabarit vide ou non publié) ·
+        <span class="label label-warning">Silencieux</span> aucun envoi depuis plus longtemps que le rythme attendu (colonne « Attendu »).
         Les rebonds et blocages liés au destinataire (adresse inconnue, boîte pleine, faute de frappe,
         adresse déjà bloquée ou signalée comme spam…) sont comptés à part dans « Refusés » et ne changent pas l'état.
       </p>
@@ -29,42 +31,17 @@
       <% elsif @rows.empty? %>
         <div class="alert alert-warning">Aucun email trouvé.</div>
       <% else %>
-        <table class="custom-table">
-          <thead>
-            <th>État</th>
-            <th>Campagne</th>
-            <th>Dernier envoi</th>
-            <th>Dernier envoi : échecs</th>
-            <th>Messages analysés</th>
-            <th>Livrés</th>
-            <th>Échecs</th>
-            <th>Refusés</th>
-            <th>En attente</th>
-            <th>Dernier échec</th>
-          </thead>
-          <% @rows.each do |row| %>
-            <tr>
-              <td>
-                <% label, css = { ok: ['OK', 'success'], warning: ['Partiel', 'warning'], error: ['Échec', 'danger'] }.fetch(row.state) %>
-                <span class="label label-<%= css %>"><%= label %></span>
-              </td>
-              <td><%= row.name %></td>
-              <td><%= l(row.last_sent_at, format: :short) %></td>
-              <td><%= row.last_run_failed %> / <%= row.last_run_total %></td>
-              <td><%= row.total %></td>
-              <td><%= row.delivered %></td>
-              <td><%= row.failed %></td>
-              <td><%= row.rejected %></td>
-              <td><%= row.pending %></td>
-              <td>
-                <% if row.failed.positive? %>
-                  <%= l(row.last_failure_at, format: :short) %><br>
-                  <small><%= row.last_failure_reason %></small>
-                <% end %>
-              </td>
-            </tr>
-          <% end %>
-        </table>
+        <%= render 'email_rows', rows: @rows.reject(&:unregistered) %>
+
+        <% unregistered = @rows.select(&:unregistered) %>
+        <% if unregistered.any? %>
+          <div class="h3">Campagnes hors registre</div>
+          <p class="text-muted">
+            Envoyées ces <%= MailjetDashboardService::UNREGISTERED_WINDOW.in_days.to_i %> derniers jours mais absentes du registre :
+            à ajouter dans <code>MailCampaigns::ACTIVE</code> si elles sont utiles, dans <code>MailCampaigns::RETIRED</code> sinon.
+          </p>
+          <%= render 'email_rows', rows: unregistered %>
+        <% end %>
       <% end %>
     </div>
   </div>

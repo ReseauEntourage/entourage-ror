@@ -108,6 +108,29 @@ describe Supervision::Overview do
       expect(result.sources.find { |s| s.key == :emails }.status).to eq :analyzed
     end
 
+    it 'words a silent campaign as a warning, and leaves the campaigns outside the registry to the emails page' do
+      silent = MailjetDashboardService::Row.new(
+        name: 'welcome', total: 2, delivered: 2, failed: 0, pending: 0, last_sent_at: 5.days.ago,
+        last_run_total: 2, last_run_failed: 0, silent: true, silence_after: 3.days.to_i
+      )
+      never = MailjetDashboardService::Row.new(
+        name: 'first_steps_papotages_invitation', total: 0, delivered: 0, failed: 0, pending: 0, last_sent_at: nil,
+        last_run_total: 0, last_run_failed: 0, silent: true, silence_after: 14.days.to_i
+      )
+      unknown = MailjetDashboardService::Row.new(
+        name: 'mystery', total: 2, delivered: 0, failed: 2, pending: 0, last_sent_at: 1.hour.ago,
+        last_run_total: 2, last_run_failed: 2, unregistered: true
+      )
+      MailjetDashboardService.write_snapshot(MailjetDashboardService::Result.new(rows: [silent, never, unknown], fetched_at: Time.zone.now))
+
+      expect(result.issues.select { |i| i.source == 'Emails' }.map(&:label)).to eq [
+        'Campagne welcome : aucun envoi récent', 'Campagne first_steps_papotages_invitation : aucun envoi récent'
+      ]
+      expect(issue(result, 'Campagne welcome : aucun envoi récent')).to have_attributes(state: :warning)
+      expect(issue(result, 'Campagne welcome : aucun envoi récent').detail).to include('attendu au moins tous les 3 jours')
+      expect(issue(result, 'Campagne first_steps_papotages_invitation : aucun envoi récent').detail).to start_with('Jamais envoyée')
+    end
+
     it 'puts the errors before the warnings' do
       SalesforceSyncFailure.record!('User', 12, 'upsert', StandardError.new('boom')) # warning
       SmsDelivery.create!(phone_number: '+33600000000', status: 'Sending Error', sms_type: 'welcome', provider: 'AWS', created_at: 1.hour.ago) # error

@@ -8,7 +8,13 @@
 # One row per campaign (the X-Mailjet-Campaign header, i.e. the campaign_name
 # given to MailjetMailer#mailjet_email), analysed on its MESSAGES_PER_CAMPAIGN
 # most recent messages: enough to tell whether the last runs went well, and
-# cheap (one request per campaign). The result is kept in Redis for a day (shared
+# cheap (one request per campaign).
+#
+# Only the campaigns of the registry (MailCampaigns) are tracked: a row for each of
+# them, even one that never sent anything, flagged "silent" when it has sent nothing for
+# longer than its expected rhythm. The retired campaigns are ignored, and a campaign that
+# is in neither list is a row of its own (`unregistered`) as long as it has sent something
+# in the last UNREGISTERED_WINDOW. The result is kept in Redis for a day (shared
 # by the web dynos and by the daily task that recomputes it, see
 # lib/tasks/mailjet_dashboard.rake). Newsletters and marketing workflows managed
 # in Mailjet (campaign names "mj.nl=..." and "wf...") are left out: they are not
@@ -23,7 +29,9 @@ class MailjetDashboardService
   # The snapshot is recomputed when older than CACHE_TTL; it stays in Redis twice
   # as long, so that a late daily task does not leave the page empty.
   CACHE_TTL = 1.day
-  CACHE_KEY = 'mailjet_dashboard:snapshot:v2'.freeze
+  CACHE_KEY = 'mailjet_dashboard:snapshot:v3'.freeze
+  # a campaign of no registry is listed only when it sent something within this delay
+  UNREGISTERED_WINDOW = 30.days
   # a run = the messages of a campaign sent within this delay of its latest message
   RUN_WINDOW = 1.hour
 
@@ -44,14 +52,25 @@ class MailjetDashboardService
 
   MARKETING_NAME = /\A(mj\.nl=|wf\d+)/.freeze
 
+  # silent: nothing sent for longer than silence_after (seconds), the expected rhythm of the
+  # campaign, computed when the snapshot is made. unregistered: not in MailCampaigns.
   Row = Struct.new(
     :name, :total, :delivered, :failed, :rejected, :pending, :last_sent_at,
     :last_run_total, :last_run_failed, :last_failure_at, :last_failure_id, :last_failure_reason,
+    :silent, :silence_after, :unregistered,
     keyword_init: true
   ) do
-    # :ok, :warning (some messages of the last run failed) or :error (most of them)
+    # :error (most of the last run failed), :silent (nothing sent for too long), :warning
+    # (some messages of the last run failed) or :ok
     def state
-      return :ok if last_run_failed.zero?
+      failure = failure_state
+      return failure unless failure == :ok
+
+      silent ? :silent : :ok
+    end
+
+    def failure_state
+      return :ok if last_run_failed.to_i.zero?
 
       last_run_failed * 2 >= last_run_total ? :error : :warning
     end
@@ -105,21 +124,30 @@ class MailjetDashboardService
   end
 
   def call
+    now = Time.zone.now
     campaigns = fetch_campaigns
     messages = parallel_map(campaigns.keys) { |id| fetch_messages(id) }
 
-    rows = campaigns.values.zip(messages).filter_map { |name, campaign_messages| build_row(name, campaign_messages) }
+    # a campaign can exist several times in Mailjet under the same name
+    messages_by_name = campaigns.values.zip(messages).group_by(&:first).transform_values do |pairs|
+      pairs.flat_map(&:last).sort_by { |message| message['At'] }
+    end
+    # a tracked campaign has a row even when Mailjet has never heard of it
+    MailCampaigns.active.each { |campaign| messages_by_name[campaign.name] ||= [] }
+
+    rows = messages_by_name.filter_map { |name, campaign_messages| build_row(name, campaign_messages, now) }
     add_failure_reasons(rows)
 
-    Result.new(rows: rows.sort_by { |row| [-state_rank(row.state), row.name] }, fetched_at: Time.zone.now)
+    Result.new(rows: rows.sort_by { |row| [-state_rank(row.state), row.name] }, fetched_at: now)
   end
 
   private
 
-  # { campaign id => campaign name }, platform campaigns only
+  # { campaign id => campaign name }, platform campaigns only, without the retired ones
   def fetch_campaigns
     get('campaign', IsDeleted: false, Limit: 1000)['Data']
       .reject { |campaign| self.class.marketing?(campaign['CustomValue']) }
+      .reject { |campaign| MailCampaigns.retired?(campaign['CustomValue']) }
       .to_h { |campaign| [campaign['ID'], campaign['CustomValue'].presence || "campagne ##{campaign['ID']}"] }
   end
 
@@ -129,10 +157,14 @@ class MailjetDashboardService
       .sort_by { |message| message['At'] }
   end
 
-  def build_row(name, messages)
-    return if messages.empty?
+  def build_row(name, messages, now)
+    campaign = MailCampaigns.find(name)
+    return if messages.empty? && campaign.nil?
+    return silent_row(campaign, now) if messages.empty?
 
     last_at = messages.last['At']
+    return if campaign.nil? && last_at < now - UNREGISTERED_WINDOW
+
     run = messages.select { |message| message['At'] >= last_at - RUN_WINDOW }
     failures = messages.select { |message| failed?(message) }
     rejected = messages.count { |message| rejected?(message) }
@@ -150,8 +182,26 @@ class MailjetDashboardService
       last_run_total: run.size,
       last_run_failed: run.count { |message| failed?(message) },
       last_failure_at: last_failure && last_failure['At'],
-      last_failure_id: last_failure && last_failure['ID']
+      last_failure_id: last_failure && last_failure['ID'],
+      silent: silent?(campaign, last_at, now),
+      silence_after: campaign&.silence_after&.to_i,
+      unregistered: campaign.nil?
     )
+  end
+
+  # a tracked campaign that Mailjet has no message of
+  def silent_row(campaign, now)
+    Row.new(
+      name: campaign.name, total: 0, delivered: 0, failed: 0, rejected: 0, pending: 0, last_sent_at: nil,
+      last_run_total: 0, last_run_failed: 0,
+      silent: silent?(campaign, nil, now), silence_after: campaign.silence_after&.to_i, unregistered: false
+    )
+  end
+
+  def silent?(campaign, last_sent_at, now)
+    return false unless campaign&.silence_after
+
+    last_sent_at.nil? || last_sent_at < now - campaign.silence_after
   end
 
   # blocked because of the template
@@ -165,7 +215,7 @@ class MailjetDashboardService
   end
 
   def state_rank(state)
-    { error: 2, warning: 1, ok: 0 }.fetch(state)
+    { error: 3, silent: 2, warning: 1, ok: 0 }.fetch(state)
   end
 
   # The reason Mailjet gives for the last failure of each campaign.
