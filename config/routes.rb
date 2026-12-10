@@ -238,6 +238,13 @@ Rails.application.routes.draw do
       resources :openai_assistants, only: [:index, :edit, :update]
       resources :openai_requests, only: [:index, :show]
 
+      resources :content_alerts, only: [:index] do
+        member do
+          patch :approve
+          patch :reject
+        end
+      end
+
       resources :options, only: [:index, :update]
 
       resources :outings, only: [:index] do
