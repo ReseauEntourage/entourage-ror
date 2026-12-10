@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[7.1].define(version: 2026_12_04_120000) do
+ActiveRecord::Schema[7.1].define(version: 2026_12_10_120000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_trgm"
   enable_extension "pgcrypto"
@@ -143,6 +143,25 @@ ActiveRecord::Schema[7.1].define(version: 2026_12_04_120000) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.index ["email"], name: "index_contact_subscriptions_on_email", unique: true
+  end
+
+  create_table "content_alerts", force: :cascade do |t|
+    t.integer "user_id", null: false
+    t.integer "action_id", null: false
+    t.string "target_type", default: "Entourage", null: false
+    t.integer "target_id", null: false
+    t.string "kind", null: false
+    t.float "similarity", null: false
+    t.string "status", default: "proposed", null: false
+    t.string "skipped_reason"
+    t.integer "reviewed_by_id"
+    t.datetime "reviewed_at"
+    t.datetime "sent_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["action_id", "target_type", "target_id"], name: "index_content_alerts_on_pair", unique: true
+    t.index ["status", "created_at"], name: "index_content_alerts_on_status_and_created_at"
+    t.index ["user_id", "sent_at"], name: "index_content_alerts_on_user_id_and_sent_at"
   end
 
   create_table "conversation_message_broadcasts", id: :serial, force: :cascade do |t|
