@@ -49,6 +49,16 @@ namespace :semantic_matching do
     puts "semantic_matching:backfill embedded=#{count} model=#{EmbeddingServices::Model.id}"
   end
 
+  desc 'Embed the events, groups, lieux solidaires and contents that a need can be answered with (before turning SEMANTIC_NEED_TYPES on). MAX_MINUTES=60'
+  task backfill_catalog: :environment do
+    catalog = EmbeddingServices::Catalog.new(max_runtime: Integer(ENV.fetch('MAX_MINUTES', 60)).minutes)
+    EmbeddingServices::Model.warm_up
+
+    result = catalog.call
+
+    puts "semantic_matching:backfill_catalog #{result} model=#{EmbeddingServices::Model.id}"
+  end
+
   desc 'Delete the embeddings that can no longer be used (Heroku Scheduler, daily)'
   task purge: :environment do
     deleted = EmbeddingServices::Purge.call

@@ -7,7 +7,10 @@ module MatchingServices
   # The recommandations of an entraide therefore come up to an hour after it was written, which the team accepts, and
   # the model costs memory only for the minutes the run lasts, in a one-off dyno, instead of a permanent worker.
   #
-  # - Nothing pending: the run ends before the model is fetched or loaded (the common case).
+  # - Nothing pending, and no event, group, lieu or content to embed: the run ends before the model is fetched or
+  #   loaded (the common case).
+  # - Once the entraides are done, the catalogue that a need can be answered with (EmbeddingServices::Catalog) is
+  #   embedded, with a time of its own: the entraides that wait come first, their latency is the one people see.
   # - One run at a time: a run that lasts more than an hour does not overlap the next one (advisory lock).
   # - A run stops starting entraides after MAX_RUNTIME, the rest waits for the next one.
   # - An entraide closed, deleted or older than 30 days since it was queued is not matched (and its vector is not
@@ -22,17 +25,20 @@ module MatchingServices
     # consecutive failures after which the run stops (database or model down): the next run tries again
     MAX_CONSECUTIVE_FAILURES = 10
 
-    Result = Struct.new(:matched, :skipped, :failed, :requeued, :remaining, :already_running, keyword_init: true) do
+    Result = Struct.new(:matched, :skipped, :failed, :requeued, :remaining, :already_running, :catalog_embedded, :catalog_remaining, keyword_init: true) do
       def to_s
         return 'already running' if already_running
 
-        "matched=#{matched} skipped=#{skipped} failed=#{failed} requeued=#{requeued} remaining=#{remaining}"
+        text = "matched=#{matched} skipped=#{skipped} failed=#{failed} requeued=#{requeued} remaining=#{remaining}"
+        text += " catalog_embedded=#{catalog_embedded} catalog_remaining=#{catalog_remaining}" unless catalog_embedded.nil?
+        text
       end
     end
 
-    def initialize limit: DEFAULT_LIMIT, max_runtime: DEFAULT_MAX_RUNTIME
+    def initialize limit: DEFAULT_LIMIT, max_runtime: DEFAULT_MAX_RUNTIME, catalog: EmbeddingServices::Catalog.new
       @limit = limit
       @max_runtime = max_runtime
+      @catalog = catalog
     end
 
     def call
@@ -41,6 +47,7 @@ module MatchingServices
         ids = OpenaiRequest.pending_matching.order(:updated_at, :id).limit(@limit).pluck(:id)
 
         process(ids) if ids.any?
+        embed_catalog
 
         @result.remaining = OpenaiRequest.pending_matching.count
         @result
@@ -62,6 +69,19 @@ module MatchingServices
         outcome = process_one(id)
         consecutive_failures = outcome == :failed ? consecutive_failures + 1 : 0
       end
+    end
+
+    # The model is loaded only when something is left to embed. Not before the matching is on: nothing reads these
+    # vectors, and turning it on is preceded by semantic_matching:backfill_catalog.
+    def embed_catalog
+      return unless Policy.enabled?
+      return unless @catalog.remaining.positive?
+
+      EmbeddingServices::Model.warm_up
+      catalog = @catalog.call
+
+      @result.catalog_embedded = catalog.embedded
+      @result.catalog_remaining = catalog.remaining
     end
 
     # @return [Symbol] :matched, :skipped, :failed or :ignored
