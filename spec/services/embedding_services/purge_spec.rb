@@ -24,10 +24,46 @@ describe EmbeddingServices::Purge do
   end
 
   it 'keeps only the embeddings that can still be used' do
-    expect(described_class.call).to eq(other_model: 1, closed: 1, old_entraides: 1, past_outings: 1, unlisted_pois: 1, private_neighborhoods: 1, orphans: 1)
+    expect(described_class.call).to eq(other_model: 1, closed: 1, old_entraides: 1, past_outings: 1, content_alerts: 0, unlisted_pois: 1, private_neighborhoods: 1, orphans: 1)
 
     expect(Embedding.pluck(:embeddable_type, :embeddable_id)).to contain_exactly(
       ['Entourage', open_offer.id], ['Entourage', coming_outing.id], ['Resource', resource.id]
     )
+  end
+
+  describe 'the journal of the alerts' do
+    let(:user) { create(:public_user) }
+    let(:request) { create(:solicitation, user: user) }
+
+    def journal action, **attributes
+      ContentAlert.create!({ user: user, action_id: action.id, target_id: open_offer.id, kind: 'new_content', similarity: 0.7 }.merge(attributes))
+    end
+
+    it 'keeps the alerts of an open request' do
+      journal(request, status: 'sent', sent_at: 10.days.ago)
+
+      expect { described_class.call }.not_to change(ContentAlert, :count)
+    end
+
+    it 'deletes the alerts of a request closed more than 30 days ago, not those of a request closed recently' do
+      old = create(:solicitation, user: user)
+      old.update_columns(status: 'closed', updated_at: 31.days.ago)
+      recent = create(:solicitation, user: user)
+      recent.update_columns(status: 'closed', updated_at: 5.days.ago)
+      journal(old)
+      kept = journal(recent)
+
+      expect(described_class.call).to include(content_alerts: 1)
+      expect(ContentAlert.pluck(:id)).to eq([kept.id])
+    end
+
+    it 'deletes an alert 90 days after it was sent, or proposed when it never was' do
+      journal(request, status: 'sent', sent_at: 91.days.ago)
+      journal(request, target_id: closed_offer.id, created_at: 91.days.ago)
+      kept = journal(request, target_id: past_outing.id, status: 'sent', sent_at: 20.days.ago)
+
+      expect(described_class.call).to include(content_alerts: 2)
+      expect(ContentAlert.pluck(:id)).to eq([kept.id])
+    end
   end
 end

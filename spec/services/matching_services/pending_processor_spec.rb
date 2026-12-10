@@ -174,4 +174,53 @@ describe MatchingServices::PendingProcessor do
     other_connection&.execute("SELECT pg_advisory_unlock(#{described_class::LOCK_KEY})")
     ActiveRecord::Base.connection_pool.checkin(other_connection) if other_connection
   end
+
+  describe 'the alerts about a new content' do
+    def with_alerts mode
+      with_env('SEMANTIC_ALERTS_MODE' => mode, 'SEMANTIC_MATCHING_ENABLED' => 'true') { yield }
+    end
+
+    it 'does nothing while the mode is off (default)' do
+      with_env('SEMANTIC_MATCHING_ENABLED' => 'true') do
+        expect(ContentAlerts::Proposer).not_to receive(:new)
+
+        expect(result.alerts).to be_nil
+      end
+    end
+
+    it 'proposes then sends, and reports the totals' do
+      with_alerts('moderated') do
+        expect(result.alerts).to match(/mode=moderated proposer\(pairs=\d+ .*\) sender\(sent=0 skipped=0 waiting=0 expired=0\)/)
+        expect(result.to_s).to include('alerts[mode=moderated')
+      end
+    end
+
+    it 'writes nothing and sends nothing in dry run' do
+      with_alerts('dry_run') do
+        expect(ContentAlerts::Sender).not_to receive(:new)
+
+        expect(result.alerts).to include('dry_run=true')
+        expect(ContentAlert.count).to eq(0)
+      end
+    end
+
+    it 'runs without loading the model when nothing is left to embed' do
+      with_alerts('moderated') do
+        described_class.new.call
+
+        expect(EmbeddingServices::Model).not_to receive(:warm_up)
+        expect(described_class.new.call.alerts).to be_present
+      end
+    end
+
+    it 'never fails the run, and says so' do
+      with_alerts('moderated') do
+        allow(ContentAlerts::Proposer).to receive(:new).and_raise(StandardError, 'boom')
+        allow(Sentry).to receive(:capture_exception)
+
+        expect(result.alerts).to eq('failed=StandardError')
+        expect(result).to have_attributes(failed: 0)
+      end
+    end
+  end
 end

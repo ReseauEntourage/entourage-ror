@@ -13,6 +13,7 @@ module EmbeddingServices
         closed: of_entourages(Entourage.unscoped.where.not(status: %w[open full])),
         old_entraides: of_entourages(Entourage.unscoped.where(group_type: :action).where('created_at < ?', now - ENTRAIDE_MAX_AGE)),
         past_outings: of_entourages(Entourage.unscoped.where(group_type: :outing).where("metadata->>'starts_at' < ?", now)),
+        content_alerts: content_alerts(now),
         unlisted_pois: unlisted_pois,
         private_neighborhoods: private_neighborhoods,
         orphans: orphans
@@ -21,6 +22,16 @@ module EmbeddingServices
 
     def self.of_entourages scope
       Embedding.where(embeddable_type: 'Entourage', embeddable_id: scope.select(:id)).delete_all
+    end
+
+    # The journal of the alerts (change add-new-content-alerts) holds no text, but it links a person to a request:
+    # deleted 30 days after the request was closed, and 90 days after the sending at the latest (the proposal if
+    # nothing was sent).
+    def self.content_alerts now
+      closed = ContentAlert.where(action_id: Entourage.unscoped.where.not(status: %w[open full]).where('updated_at < ?', now - 30.days).select(:id))
+      too_old = ContentAlert.where('COALESCE(sent_at, created_at) < ?', now - 90.days)
+
+      closed.or(too_old).delete_all
     end
 
     # a lieu that is no longer validated is no longer suggested
