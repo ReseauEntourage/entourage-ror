@@ -50,6 +50,12 @@ fr:
       poi_for_need:
         default: "Ce lieu (%{category}) peut vous aider pour votre demande « %{need_title} »."
         gentle: "Ce lieu (%{category}) peut vous aider pour votre demande « %{need_title} »."
+      content_for_need:
+        default: "Ces lectures peuvent vous aider pour votre demande « %{need_title} »."
+        gentle: "Ces lectures peuvent vous aider pour votre demande « %{need_title} », à votre rythme."
+      request_for_your_offer:
+        default: "Cette demande peut correspondre à votre proposition « %{need_title} »."
+        gentle: "Cette demande peut correspondre à votre proposition « %{need_title} »."
       papotage:
         default: "Un moment convivial en visio, ouvert à toutes et tous, pour discuter sans engagement."
         gentle: "Un moment chaleureux en visio, pour discuter sans engagement."

@@ -14,6 +14,9 @@ module NextSteps
       'hygiene' => [42, 40, 6] # Douches, Toilettes, S'occuper de soi
     }.freeze
 
+    # a lieu solidaire further than this is not suggested, whatever the travel distance of the person
+    POI_MAX_DISTANCE_KM = 5
+
     # NextStep kind of each type
     KINDS = {
       'outing' => 'outing',
@@ -26,7 +29,13 @@ module NextSteps
       'smalltalk' => 'smalltalk',
       'post_message' => 'post_message',
       'become_ambassador' => 'become_ambassador',
-      'poi' => 'poi'
+      'poi' => 'poi',
+      # the types of a need answered by meaning (design.md of add-need-suggestions): same kinds as the segment's,
+      # so the apps show them as they do
+      'need_outing' => 'outing',
+      'need_neighborhood' => 'neighborhood',
+      'need_content' => 'content_path',
+      'need_request' => 'action'
     }.freeze
 
     attr_reader :user, :exclusions, :need
@@ -52,8 +61,8 @@ module NextSteps
       user.latitude.present? && user.longitude.present?
     end
 
-    def bounding_box_sql latitude = user.latitude, longitude = user.longitude
-      box = Geocoder::Calculations.bounding_box([latitude, longitude], UserService.travel_distance(user: user), units: :km)
+    def bounding_box_sql latitude = user.latitude, longitude = user.longitude, radius_km = UserService.travel_distance(user: user)
+      box = Geocoder::Calculations.bounding_box([latitude, longitude], radius_km, units: :km)
 
       Geocoder::Sql.within_bounding_box(*box, :latitude, :longitude)
     end
@@ -184,55 +193,79 @@ module NextSteps
       return rank_actions(Contribution, sections: need.sections) unless MatchingServices::Policy.enabled?
       return [] unless need.semantic?
 
-      rank_offers_by_meaning
+      rank_actions_by_meaning(Contribution, type: 'offer')
     end
 
-    # weight of the distance in the rank of the offers close in meaning: it only breaks ties
+    # Requests close to the offer of the author (need mode of an offer, SEMANTIC_NEED_TYPES has `request`).
+    def need_request_candidates
+      return [] unless need&.contribution? && need.semantic? && MatchingServices::Policy.need_type?('request')
+
+      rank_actions_by_meaning(Solicitation, type: 'request')
+    end
+
+    # weight of the distance in the rank of the candidates close in meaning: it only breaks ties
     MEANING_DISTANCE_WEIGHT = 0.1
 
-    def rank_offers_by_meaning
+    # Entraides of the zone and of less than 30 days, whose meaning is close to the need's.
+    def rank_actions_by_meaning klass, type:
       return [] unless located?
 
-      similarity = Embedding.similarity_sql(need.vector)
-
-      offers = Contribution
+      scope = klass
         .active
         .where(bounding_box_sql)
         .where('entourages.created_at >= ?', exclusions.now - MatchingServices::Policy::MAX_OFFER_AGE)
         .where.not(user_id: [user.id] + exclusions.blocked_user_ids)
         .where.not(id: exclusions.excluded_target_ids('action'))
-        .joins(:embedding)
-        .merge(Embedding.current)
-        .where("#{similarity} >= ?", MatchingServices::Policy.minimum)
-        .select('entourages.*', "#{similarity} AS similarity")
-        .reorder(Arel.sql('similarity DESC, entourages.created_at DESC'))
-        .limit(LIMIT)
-        .to_a
 
-      exclusions.joined_action_ids(offers.map(&:id))
-      exclusions.preload_private_messages(offers.map(&:user_id))
-      sections = tags_by_id('Entourage', 'sections', offers.map(&:id))
+      entraides = rows_by_meaning(scope, type)
 
-      candidates = offers.reject { |offer| exclusions.answered_action?(offer) }.filter_map do |offer|
-        same_section = (sections.fetch(offer.id, []) & need.sections).any?
-        next unless MatchingServices::Policy.close_enough?(offer.similarity, same_category: same_section)
+      exclusions.joined_action_ids(entraides.map(&:id))
+      exclusions.preload_private_messages(entraides.map(&:user_id))
+      sections = tags_by_id('Entourage', 'sections', entraides.map(&:id))
 
-        meaning_candidate(offer, same_section)
+      candidates = entraides.reject { |entraide| exclusions.answered_action?(entraide) }.filter_map do |entraide|
+        same_section = (sections.fetch(entraide.id, []) & need.sections).any?
+        next unless MatchingServices::Policy.close_enough?(entraide.similarity, same_category: same_section, type: type)
+
+        meaning_candidate('action', entraide, same_section, type: type)
       end
 
+      by_score(candidates)
+    end
+
+    # The rows of the scope that have a vector of the current model whose similarity to the need's reaches the
+    # lowest threshold of the type; filtered in SQL, then checked against the exact threshold in Ruby.
+    def rows_by_meaning scope, type
+      similarity = Embedding.similarity_sql(need.vector)
+
+      scope
+        .joins(:embedding)
+        .merge(Embedding.current)
+        .where("#{similarity} >= ?", MatchingServices::Policy.minimum(type: type))
+        .select("#{scope.klass.table_name}.*", "#{similarity} AS similarity")
+        .reorder(Arel.sql('similarity DESC'))
+        .limit(LIMIT)
+        .to_a
+    end
+
+    def by_score candidates
       candidates.each_with_index.sort_by { |candidate, index| [-candidate.score, index] }.map(&:first)
     end
 
-    def meaning_candidate offer, same_section
-      candidate = Candidate.for_record('action', offer)
-      candidate.distance_km = Geocoder::Calculations.distance_between(
-        [user.latitude, user.longitude], [offer.latitude, offer.longitude], units: :km
-      )
-      travel_distance = UserService.travel_distance(user: user).to_f
-      distance = travel_distance.positive? ? 1 - [candidate.distance_km / travel_distance, 1].min : 0
+    # distance_km: nil for a candidate without a place (online event, national group, content)
+    def meaning_candidate kind, record, same_category, type:, distance_km: :compute, interest_list: nil, popularity: nil, latitude: record.try(:latitude), longitude: record.try(:longitude)
+      candidate = Candidate.for_record(kind, record, interest_list: interest_list, popularity: popularity, latitude: latitude, longitude: longitude)
 
-      candidate.score_components = { meaning: offer.similarity.to_f.round(3), section: same_section ? 1 : 0, distance: distance }
-      candidate.score = MatchingServices::Policy.rank(offer.similarity, same_category: same_section) + MEANING_DISTANCE_WEIGHT * distance
+      if distance_km == :compute
+        distance_km = latitude.present? && longitude.present? ? Geocoder::Calculations.distance_between([user.latitude, user.longitude], [latitude, longitude], units: :km) : nil
+      end
+
+      candidate.distance_km = distance_km
+      travel_distance = UserService.travel_distance(user: user).to_f
+      distance = distance_km && travel_distance.positive? ? 1 - [distance_km / travel_distance, 1].min : 0
+
+      candidate.score_components = { meaning: record.similarity.to_f.round(3), section: same_category ? 1 : 0, distance: distance }
+      candidate.score = MatchingServices::Policy.rank(record.similarity, same_category: same_category) + MEANING_DISTANCE_WEIGHT * distance
       candidate
     end
 
@@ -300,9 +333,12 @@ module NextSteps
 
     # --- lieux solidaires (need mode only)
 
-    # Lieux of the first category, in order of preference, that has any.
+    # Meaning on (SEMANTIC_NEED_TYPES has `poi`): the lieux within reach whose text is close to the need's, the
+    # category of the fixed table only lowers the bar. Otherwise: the lieux of the first category of the table,
+    # in order of preference, that has any.
     def poi_candidates
       return [] unless located? && need&.sections.present?
+      return poi_candidates_by_meaning if MatchingServices::Policy.need_type?('poi')
 
       need.sections.flat_map { |section| SECTION_POI_CATEGORIES.fetch(section, []) }.uniq.each do |category_id|
         pois = Poi
@@ -319,6 +355,99 @@ module NextSteps
       end
 
       []
+    end
+
+    # --- need: lieux, events, groups and contents by meaning (design.md of add-need-suggestions)
+
+    def poi_candidates_by_meaning
+      return [] unless need.semantic?
+
+      radius_km = [UserService.travel_distance(user: user).to_f, POI_MAX_DISTANCE_KM].min
+      scope = Poi
+        .validated
+        .where.not(latitude: nil)
+        .where(bounding_box_sql(user.latitude, user.longitude, radius_km))
+        .where.not(id: exclusions.excluded_target_ids('poi'))
+
+      pois = rows_by_meaning(scope, 'poi')
+      ActiveRecord::Associations::Preloader.new(records: pois, associations: :categories).call
+      categories = pois.to_h { |poi| [poi.id, poi.categories.map(&:id)] }
+      preferred = need.sections.flat_map { |section| SECTION_POI_CATEGORIES.fetch(section, []) }
+
+      by_score(pois.filter_map do |poi|
+        same_category = (categories.fetch(poi.id, []) & preferred).any?
+        next unless MatchingServices::Policy.close_enough?(poi.similarity, same_category: same_category, type: 'poi')
+
+        candidate = meaning_candidate('poi', poi, same_category, type: 'poi')
+        candidate if candidate.distance_km <= radius_km
+      end)
+    end
+
+    # In-person events of the zone and online events, close in meaning to the need's.
+    def need_outing_candidates
+      return [] unless need&.semantic? && MatchingServices::Policy.need_type?('outing')
+
+      scope = upcoming_outings.where.not(id: papotage_ids)
+      scope = located? ? scope.where(online: true).or(scope.where(online: false).where(bounding_box_sql)) : scope.where(online: true)
+
+      outings = rows_by_meaning(scope, 'outing')
+      interests = interests_by_id('Entourage', outings.map(&:id))
+
+      one_per_series(by_score(outings.filter_map do |outing|
+        same_category = (interests.fetch(outing.id, []) & user.interest_list).any?
+        next unless MatchingServices::Policy.close_enough?(outing.similarity, same_category: same_category, type: 'outing')
+
+        meaning_candidate('outing', outing, same_category, type: 'outing',
+          interest_list: interests.fetch(outing.id, []), popularity: outing.number_of_people,
+          latitude: outing.online? ? nil : outing.latitude, longitude: outing.online? ? nil : outing.longitude)
+      end))
+    end
+
+    # Groups of the zone, and national groups, close in meaning to the need's.
+    def need_neighborhood_candidates
+      return [] unless need&.semantic? && MatchingServices::Policy.need_type?('neighborhood')
+
+      scope = Neighborhood
+        .public_only
+        .not_reserved_female_for(user)
+        .where.not(id: exclusions.joined_neighborhood_ids + exclusions.excluded_target_ids('neighborhood'))
+      scope = scope.where(national: true).or(scope.where(national: false).where(id: Neighborhood.inside_user_perimeter(user))) if located?
+      scope = scope.where(national: true) unless located?
+
+      neighborhoods = rows_by_meaning(scope, 'neighborhood')
+      interests = interests_by_id('Neighborhood', neighborhoods.map(&:id))
+
+      by_score(neighborhoods.filter_map do |neighborhood|
+        same_category = (interests.fetch(neighborhood.id, []) & user.interest_list).any?
+        next unless MatchingServices::Policy.close_enough?(neighborhood.similarity, same_category: same_category, type: 'neighborhood')
+
+        meaning_candidate('neighborhood', neighborhood, same_category, type: 'neighborhood',
+          interest_list: interests.fetch(neighborhood.id, []), popularity: neighborhood.number_of_people,
+          latitude: neighborhood.national? ? nil : neighborhood.latitude, longitude: neighborhood.national? ? nil : neighborhood.longitude)
+      end)
+    end
+
+    # A mini-path of 1 to 3 unread contents close in meaning to the need's, those pinned for the profile first.
+    def need_content_candidates
+      return [] unless need&.semantic? && MatchingServices::Policy.need_type?('content')
+
+      resources = rows_by_meaning(Resource.where.not(id: exclusions.excluded_resource_ids), 'resource')
+      pinned = Resource.pin(user).where(id: resources.map(&:id)).pluck(:id)
+
+      close = resources.select do |resource|
+        MatchingServices::Policy.close_enough?(resource.similarity, same_category: pinned.include?(resource.id), type: 'resource')
+      end
+      return [] if close.empty?
+
+      ranked = close.sort_by { |resource| -MatchingServices::Policy.rank(resource.similarity, same_category: pinned.include?(resource.id)) }.first(3)
+
+      [Candidate.new(
+        kind: 'content_path',
+        target_type: 'Resource',
+        target_ids: ranked.map(&:id),
+        score: MatchingServices::Policy.rank(ranked.first.similarity, same_category: pinned.include?(ranked.first.id)),
+        score_components: { meaning: ranked.first.similarity.to_f.round(3), section: pinned.include?(ranked.first.id) ? 1 : 0, distance: 0 }
+      )]
     end
 
     # --- helpers

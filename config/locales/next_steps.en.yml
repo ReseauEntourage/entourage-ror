@@ -47,6 +47,12 @@ en:
       poi_for_need:
         default: "This place (%{category}) may help with your request \"%{need_title}\"."
         gentle: "This place (%{category}) may help with your request \"%{need_title}\"."
+      content_for_need:
+        default: "These readings may help with your request \"%{need_title}\"."
+        gentle: "These readings may help with your request \"%{need_title}\", at your own pace."
+      request_for_your_offer:
+        default: "This request may match your offer \"%{need_title}\"."
+        gentle: "This request may match your offer \"%{need_title}\"."
       papotage:
         default: "A friendly online get-together, open to everyone, to chat with no commitment."
         gentle: "A warm online get-together, to chat with no commitment."

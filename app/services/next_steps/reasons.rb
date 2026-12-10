@@ -55,7 +55,7 @@ module NextSteps
     # nil when the sentence cannot be written
     def values_for code, target, need_title
       case code
-      when 'answers_your_need' then need_title.present? ? { need_title: need_title } : nil
+      when 'answers_your_need', 'content_for_need', 'request_for_your_offer' then need_title.present? ? { need_title: need_title } : nil
       when 'poi_for_need' then need_title.present? && target ? { need_title: need_title, category: poi_category(target) } : nil
       when 'near_you' then (distance = distance_label(target)) ? { distance: distance } : nil
       when 'shared_interests' then (labels = shared_interest_labels(target)).any? ? { interests: labels.join(I18n.t('next_steps.interests_separator')) } : nil
