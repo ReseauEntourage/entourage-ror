@@ -79,8 +79,12 @@ usage ; les tests n'utilisent jamais le vrai modèle.
 
 Les commandes `heroku` sont à lancer par une personne habilitée.
 
-1. Déployer (la migration active l'extension `vector` : vérifier d'abord que l'offre Postgres de chaque
-   base la propose). Il n'y a plus de process à démarrer : `worker_embeddings` n'existe plus.
+1. Déployer (la migration active l'extension `vector`). Les applications ne lisent pas la base de l'add-on
+   Heroku Postgres mais celle de leur `DATABASE_URL`, une instance RDS PostgreSQL : c'est elle qu'il faut
+   vérifier, avant de déployer, avec les identifiants de l'application (`DATABASE_URL`, jamais affichée) :
+   `psql "$(heroku config:get DATABASE_URL -a <app>)" -c "SELECT name, default_version, installed_version FROM pg_available_extensions WHERE name = 'vector'"`.
+   Une ligne = l'extension est proposée ; aucune = la version de PostgreSQL de l'instance ne la propose pas.
+   Après le déploiement, `installed_version` est renseigné, et `schema_migrations` contient `20261201100000`. Il n'y a plus de process à démarrer : `worker_embeddings` n'existe plus.
 2. Créer le bucket (ou un préfixe d'un bucket existant) et y publier le modèle (`publish_model`).
 3. Poser `EMBEDDING_MODEL_BUCKET` sur le back-office et vérifier :
    `heroku run:detached --size=performance-m bin/rails semantic_matching:download_model -a <back-office>`.
