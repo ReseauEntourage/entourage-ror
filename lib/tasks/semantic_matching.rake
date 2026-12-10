@@ -66,7 +66,7 @@ namespace :semantic_matching do
     puts "semantic_matching:purge #{deleted.map { |reason, count| "#{reason}=#{count}" }.join(' ')}"
   end
 
-  desc 'Replay the labelled requests and offers with the current model and thresholds (CALIBRATION=path to another set)'
+  desc 'Replay the labelled requests and candidates (offers, lieux, events, groups, contents) with the current model and thresholds (CALIBRATION=path to another set)'
   task calibrate: :environment do
     result = MatchingServices::Calibration.new(ENV['CALIBRATION'].presence || MatchingServices::Calibration::DEFAULT_PATH).call
     policy = MatchingServices::Policy
@@ -76,6 +76,17 @@ namespace :semantic_matching do
     puts "no right offer (#{result.requests}): #{result.no_right_offer.to_h}"
     result.details.each do |detail|
       puts "- #{detail[:request]} → #{detail[:suggested] || '—'} (#{detail[:outcome]})#{" ; sans bonne offre : #{detail[:wrong_when_absent]}" if detail[:wrong_when_absent]}"
+    end
+
+    # a report per type, with the thresholds of the type
+    result.types.each do |type, report|
+      puts
+      puts "#{type} same_category_min=#{policy.same_category_min(type)} other_category_min=#{policy.other_category_min(type)}"
+      puts "a right one exists (#{report.requests}): #{report.right_exists.to_h}"
+      puts "no right one (#{report.requests}): #{report.no_right.to_h}"
+      report.details.each do |detail|
+        puts "- #{detail[:request]} → #{detail[:suggested] || '—'} (#{detail[:outcome]})#{" ; sans bon candidat : #{detail[:wrong_when_absent]}" if detail[:wrong_when_absent]}"
+      end
     end
   end
 end
