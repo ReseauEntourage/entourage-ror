@@ -1,0 +1,68 @@
+<div class="container">
+  <div style="margin: auto">
+    <h1>Alertes de nouveau contenu</h1>
+
+    <p class="text-muted">
+      Un contenu récent (offre, événement, demande) proche par le sens d'une demande ou d'une offre d'une personne.
+      Une alerte validée est envoyée au prochain passage horaire, entre 9 h et 20 h (heure de Paris). Sans décision en 48 h, elle expire.
+      Mode actuel : <strong><%= ContentAlerts::Settings.mode %></strong>.
+    </p>
+
+    <ul class="nav nav-tabs">
+      <% ContentAlert::STATUSES.each do |status| %>
+        <li role="presentation" class="<%= :active if @status == status %>">
+          <%= link_to "#{t("admin.content_alerts.statuses.#{status}", default: status)} (#{@counts.fetch(status, 0)})", admin_content_alerts_path(status: status) %>
+        </li>
+      <% end %>
+    </ul>
+    <p class="text-muted">Compteurs : 30 derniers jours.</p>
+
+    <div class="row">
+      <% if @content_alerts.any? %>
+        <table class="table custom-table">
+          <thead>
+            <th>Proposée le</th>
+            <th>La personne a publié</th>
+            <th>Contenu proposé</th>
+            <th>Proximité</th>
+            <th>Type</th>
+            <th></th>
+          </thead>
+          <% @content_alerts.each_with_index do |alert, i| %>
+            <% action = @entraides[alert.action_id]; target = @entraides[alert.target_id] %>
+            <tr class="above-row row-<%= i.even? ? 'pair' : 'impair' %>">
+              <td><%= l alert.created_at %></td>
+              <td>
+                <% if action %>
+                  <%= link_to action.title, admin_entourage_path(action) %>
+                  <small class="text-muted">(<%= action.entourage_type == 'contribution' ? 'offre' : 'demande' %>, <%= action.postal_code %>)</small>
+                <% end %>
+              </td>
+              <td>
+                <% if target %>
+                  <%= link_to target.title, admin_entourage_path(target) %>
+                  <small class="text-muted">(<%= target.group_type == 'outing' ? 'événement' : (target.entourage_type == 'contribution' ? 'offre' : 'demande') %>)</small>
+                <% end %>
+              </td>
+              <td><%= (alert.similarity * 100).round %> %</td>
+              <td><%= alert.creation? ? 'À la publication' : 'Nouveau contenu' %><%= " · #{alert.skipped_reason}" if alert.skipped_reason %></td>
+              <td>
+                <% if alert.status == 'proposed' %>
+                  <%= button_to 'Valider', approve_admin_content_alert_path(alert), method: :patch, class: 'btn btn-success btn-xs', form: { style: 'display: inline' } %>
+                  <%= button_to 'Rejeter', reject_admin_content_alert_path(alert), method: :patch, class: 'btn btn-default btn-xs', form: { style: 'display: inline' } %>
+                <% end %>
+              </td>
+            </tr>
+          <% end %>
+        </table>
+      <% else %>
+        <p>Aucune alerte.</p>
+      <% end %>
+    </div>
+
+    <%= page_entries_info @content_alerts, entry_name: 'alertes' %>
+    <div class="container">
+      <%= paginate(@content_alerts) %>
+    </div>
+  </div>
+</div>

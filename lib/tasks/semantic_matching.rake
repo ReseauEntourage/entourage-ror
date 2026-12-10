@@ -89,4 +89,22 @@ namespace :semantic_matching do
       end
     end
   end
+
+  desc 'Totals of the alerts about a new content by week and status, without any identifier (WEEKS=8)'
+  task alerts_report: :environment do
+    weeks = Integer(ENV.fetch('WEEKS', 8))
+    rows = ContentAlert
+      .where('created_at >= ?', weeks.weeks.ago.beginning_of_week)
+      .group("date_trunc('week', created_at)", :kind, :status)
+      .order(Arel.sql("date_trunc('week', created_at)"))
+      .count
+
+    puts "semantic_matching:alerts_report mode=#{ContentAlerts::Settings.mode}"
+    rows.each { |(week, kind, status), count| puts "#{week.to_date} #{kind} #{status}=#{count}" }
+
+    decided = ContentAlert.where('created_at >= ?', weeks.weeks.ago).where(status: %w[approved rejected sent]).group(:status).count
+    validated = decided.values_at('approved', 'sent').compact.sum
+    total = validated + decided.fetch('rejected', 0)
+    puts "validation rate: #{total.positive? ? (100.0 * validated / total).round(1) : '-'} % (#{validated} validated, #{decided.fetch('rejected', 0)} rejected)"
+  end
 end

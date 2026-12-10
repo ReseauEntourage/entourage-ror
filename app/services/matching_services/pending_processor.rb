@@ -11,6 +11,8 @@ module MatchingServices
   #   loaded (the common case).
   # - Once the entraides are done, the catalogue that a need can be answered with (EmbeddingServices::Catalog) is
   #   embedded, with a time of its own: the entraides that wait come first, their latency is the one people see.
+  # - Last, the alerts about a new content (ContentAlerts, SEMANTIC_ALERTS_MODE): in SQL, without the model, so
+  #   they run even when nothing waits. A failure there never fails the run.
   # - One run at a time: a run that lasts more than an hour does not overlap the next one (advisory lock).
   # - A run stops starting entraides after MAX_RUNTIME, the rest waits for the next one.
   # - An entraide closed, deleted or older than 30 days since it was queued is not matched (and its vector is not
@@ -25,12 +27,13 @@ module MatchingServices
     # consecutive failures after which the run stops (database or model down): the next run tries again
     MAX_CONSECUTIVE_FAILURES = 10
 
-    Result = Struct.new(:matched, :skipped, :failed, :requeued, :remaining, :already_running, :catalog_embedded, :catalog_remaining, keyword_init: true) do
+    Result = Struct.new(:matched, :skipped, :failed, :requeued, :remaining, :already_running, :catalog_embedded, :catalog_remaining, :alerts, keyword_init: true) do
       def to_s
         return 'already running' if already_running
 
         text = "matched=#{matched} skipped=#{skipped} failed=#{failed} requeued=#{requeued} remaining=#{remaining}"
         text += " catalog_embedded=#{catalog_embedded} catalog_remaining=#{catalog_remaining}" unless catalog_embedded.nil?
+        text += " alerts[#{alerts}]" if alerts.present?
         text
       end
     end
@@ -48,6 +51,7 @@ module MatchingServices
 
         process(ids) if ids.any?
         embed_catalog
+        run_alerts
 
         @result.remaining = OpenaiRequest.pending_matching.count
         @result
@@ -69,6 +73,20 @@ module MatchingServices
         outcome = process_one(id)
         consecutive_failures = outcome == :failed ? consecutive_failures + 1 : 0
       end
+    end
+
+    # Proposes the alerts about a new content, then sends the validated ones. Never fails the run.
+    def run_alerts
+      return unless ContentAlerts::Settings.active?
+
+      proposed = ContentAlerts::Proposer.new.call
+      sent = ContentAlerts::Sender.new.call unless proposed.dry_run
+
+      @result.alerts = ["mode=#{ContentAlerts::Settings.mode}", "proposer(#{proposed})", sent && "sender(#{sent})"].compact.join(' ')
+    rescue StandardError => e
+      Sentry.capture_exception(e)
+      Rails.logger.error("content_alerts.failed error=#{e.class}: #{e.message}")
+      @result.alerts = "failed=#{e.class}"
     end
 
     # The model is loaded only when something is left to embed. Not before the matching is on: nothing reads these

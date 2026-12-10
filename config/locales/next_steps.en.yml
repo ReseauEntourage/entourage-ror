@@ -134,3 +134,8 @@ en:
         national_group: "National group"
         distance: "%{distance} away"
         meta_separator: " · "
+
+  # Alertes de nouveau contenu (change add-new-content-alerts) : le titre du push est le titre du contenu.
+  content_alerts:
+    push:
+      body: "This may interest you."

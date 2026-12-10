@@ -80,6 +80,42 @@ de son offre. Décisions du PM du 10/12/2026.
   similarité, avec `LIMIT 50`. Avant d'activer un type : `EXPLAIN (ANALYZE)` de sa requête sur la préprod, et relever le
   nombre de requêtes de l'accueil.
 
+## Alerter d'un nouveau contenu (change `add-new-content-alerts`)
+
+Quand une offre, une demande ou un événement apparaît, les personnes dont une demande ou une offre de moins de
+30 jours lui est proche par le sens sont prévenues par un push. Trois relations : demande → offre, demande →
+événement, offre → demande. Une paire est « fraîche » si l'un des deux côtés a été créé depuis moins de 24 h ;
+elle est proposée une fois (index unique de la table `content_alerts`, qui ne contient aucun texte).
+
+| Réglage | Défaut | Rôle |
+|---|---|---|
+| `SEMANTIC_ALERTS_MODE` | `off` | `off` : rien. `dry_run` : compte les paires qu'on proposerait (totaux dans le journal de l'application), n'écrit rien. `moderated` : propose, un modérateur valide avant l'envoi. `auto` : propose et valide d'un coup |
+| `SEMANTIC_ALERT_MARGIN` | `0.05` | ajoutée au seuil du type (plus exigeant que la carte d'accueil) |
+| `SEMANTIC_ALERT_DAILY_CAP` / `_WEEKLY_CAP` / `_PER_ACTION_CAP` | 1 / 2 / 3 | plafonds par jour et par semaine (heure de Paris) et par demande |
+| `SEMANTIC_ALERT_HOURS` | `9-20` | envoi de 9 h à 19 h 59, heure de Paris |
+
+Les alertes ne tournent que si `SEMANTIC_MATCHING_ENABLED` est actif. Elles sont proposées puis envoyées à chaque
+passage de `process_pending`, **en SQL, sans charger le modèle** : elles tournent même quand rien n'attend. Une
+panne de ce pas n'échoue jamais le passage (elle est notée dans la ligne de résultat, `alerts[failed=…]`).
+
+- **Qui** : la cible de l'envoi hebdomadaire des suggestions (compte validé, connecté depuis moins de 180 jours,
+  ni bloqué ni équipe). Jamais son propre contenu, un membre bloqué, un événement réservé aux femmes pour un
+  homme, une demande déjà rejointe ou répondue, ni un contenu au-delà de sa distance de déplacement (un événement
+  en ligne n'a pas de lieu).
+- **Une alerte par personne et par passage** : la plus proche ; les autres paires du passage sont notées `skipped`
+  (`capped`) et non reportées. Pas de nouvelle proposition tant qu'une alerte de la personne attend.
+- **Validation** : page « Alertes de nouveau contenu » du back-office (menu Modérer). Valider = elle part au
+  prochain passage, entre 9 h et 20 h. Sans décision en 48 h, ou validée mais jamais partie, elle expire.
+- **Envoi** : les contrôles sont refaits à l'envoi (éligibilité, demande ouverte, contenu visible, plafonds) ;
+  pas deux push le même jour, le push hebdomadaire des suggestions comptant. Le titre du push est le titre du
+  contenu, le corps une phrase courte ; jamais le texte de la demande ni l'auteur du contenu. Une notification
+  dans l'application accompagne le push.
+- **Conservation** : le journal est supprimé 30 jours après la fermeture de la demande, au plus tard 90 jours après
+  l'envoi (ou la proposition si rien n'est parti), par `semantic_matching:purge`.
+
+Passer en production : `dry_run` d'abord pour dimensionner (totaux seulement), puis `moderated` plusieurs semaines
+(`semantic_matching:alerts_report` donne le taux de validation), `auto` ensuite, sur décision produit.
+
 ## Les tâches
 
 | Tâche | Rôle | Où / quand |
@@ -90,6 +126,7 @@ de son offre. Décisions du PM du 10/12/2026.
 | `semantic_matching:backfill` | vectorise les entraides ouvertes de moins de 30 jours (avant d'activer) | une fois, dyno ponctuel d'au moins 2,5 Go |
 | `semantic_matching:publish_model` | envoie les fichiers du modèle sur S3 | une fois par modèle, depuis un poste de développement |
 | `semantic_matching:download_model` | récupère le modèle et vectorise un texte : vérifie qu'un dyno sait le faire | à la demande |
+| `semantic_matching:alerts_report` | totaux des alertes de nouveau contenu par semaine, type et statut, et taux de validation (sans identifiant) | à la demande, `WEEKS=8` |
 | `semantic_matching:calibrate` | rejoue le jeu étiqueté avec le modèle et les seuils en place | à la demande |
 
 `process_pending` accepte `LIMIT` (500 entraides au plus par passage), `MAX_MINUTES` (45 : il ne démarre plus
