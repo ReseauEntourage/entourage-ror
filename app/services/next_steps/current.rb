@@ -37,7 +37,7 @@ module NextSteps
       return unless Onboarding::Journey.new(user, now: now).removed?
 
       active = NextStep.active.find_by(user_id: user.id)
-      return active if active && still_valid!(active)
+      return replace_by_need(active) || active if active && still_valid!(active)
 
       choose(previous_kind: previous_kind(active))
     end
@@ -53,7 +53,13 @@ module NextSteps
 
       active = NextStep.active.find_by(user_id: user.id)
       previous_status = active && ending_status(active)
-      return Preview.new(state: 'active', next_step: active) if active && previous_status.nil?
+
+      if active && previous_status.nil?
+        selector, choice = replacement_choice(active)
+        return Preview.new(state: 'active', next_step: active) unless choice
+
+        return Preview.new(state: 'to_create', next_step: NextStep.new(attributes(selector, choice)), previous: active, previous_status: 'superseded')
+      end
 
       selector = Selector.new(user, now: now)
       choice = hero_choice(selector, previous_kind(active))
@@ -107,6 +113,47 @@ module NextSteps
     end
 
     private
+
+    # A new request replaces the main suggestion in progress, once per request (PM, 10/12/2026, Q2): when the
+    # request has a meaning and an answer by meaning, and the suggestion in progress was not opened. The
+    # replaced suggestion is not counted as proposed (NextStep#supersede!, Exclusions). SEMANTIC_NEED_REPLACE_HERO.
+    # @return [NextStep, nil] the new hero, nil when nothing is replaced
+    def replace_by_need active
+      selector, choice = replacement_choice(active)
+      return unless choice
+
+      NextStep.transaction do
+        active.supersede!(at: now)
+        NextStep.create!(attributes(selector, choice))
+      end
+    rescue ActiveRecord::RecordNotUnique
+      NextStep.active.find_by(user_id: user.id)
+    end
+
+    # @return [Array(Selector, Selector::Choice), nil]
+    def replacement_choice active
+      return unless MatchingServices::Policy.replace_hero?
+
+      selector = Selector.new(user, now: now)
+      return unless replaceable?(active, selector.need)
+
+      choice = selector.need_hero
+      [selector, choice] if choice
+    rescue StandardError => e
+      Sentry.capture_exception(e)
+      Rails.logger.error("next_step.replacement_failed user_id=#{user.id} error=#{e.class}: #{e.message}")
+      nil
+    end
+
+    def replaceable? active, need
+      return false unless need&.semantic?
+      # once per request
+      return false if NextStep.where(user_id: user.id, mode: 'need', need_id: need.solicitation_id).exists?
+      # not while the person is looking at it
+      return false if NextStepInteraction.where(next_step_id: active.id, kind: 'tapped').exists?
+
+      true
+    end
 
     def still_valid! next_step
       case ending_status(next_step)

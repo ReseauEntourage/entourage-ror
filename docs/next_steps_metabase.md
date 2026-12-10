@@ -37,6 +37,7 @@ SELECT
   COUNT(*) FILTER (WHERE status = 'ignored') AS ignored,
   COUNT(*) FILTER (WHERE status = 'expired') AS expired,
   COUNT(*) FILTER (WHERE status = 'closed') AS closed,
+  COUNT(*) FILTER (WHERE status = 'superseded') AS superseded,
   ROUND(100.0 * COUNT(*) FILTER (WHERE status = 'realised') / NULLIF(COUNT(*), 0), 1) AS realised_percent
 FROM next_steps
 WHERE first_displayed_at >= NOW() - INTERVAL '30 days'
