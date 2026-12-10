@@ -17,9 +17,15 @@ module NextSteps
 
     DEFAULT_SEGMENT = 'Silencieux / À activer'.freeze
 
-    # types answering a need, by section
+    # types answering a need, by section, while the meaning of the types is not on (SEMANTIC_NEED_TYPES empty)
     SOCIAL_NEED_TYPES = %w[outing neighborhood].freeze
     MATERIAL_NEED_TYPES = %w[need_contribution poi].freeze
+
+    # Order of the types answering a need once the meaning is on: from the most direct to the most indirect
+    # (PM, 10/12/2026, Q3 and Q9). A slot is the meaning version of its type when the type is in SEMANTIC_NEED_TYPES,
+    # else the type as before; `content` has no earlier version, and is left out until it is on.
+    MATERIAL_NEED_ORDER = %w[need_contribution poi outing content neighborhood].freeze
+    SOCIAL_NEED_ORDER = %w[outing need_contribution neighborhood smalltalk content].freeze
 
     FALLBACK_TYPES = %w[papotage smalltalk].freeze
 
@@ -106,13 +112,42 @@ module NextSteps
       others + repeated
     end
 
-    def need_types
-      return [] unless need&.sections.present?
+    # The first choice among the types of the need alone, nil when none has a candidate: what replaces the
+    # current hero when a need is posted (Current).
+    # @return [Choice, nil]
+    def need_hero
+      providers = Providers.new(user, Exclusions.new(user, placement: :hero, now: now), need: need)
 
-      need.sections.include?('social') ? SOCIAL_NEED_TYPES : MATERIAL_NEED_TYPES
+      need_types.each do |type|
+        candidate = providers.candidates(type).first
+        return choice(candidate, type, 'need') if candidate
+      end
+
+      nil
+    end
+
+    def need_types
+      return [] unless need
+      # the author of an offer is shown the requests close to it
+      return MatchingServices::Policy.need_type?('request') ? %w[need_request] : [] if need.contribution?
+      return [] unless need.sections.present?
+
+      social = need.sections.include?('social')
+      return social ? SOCIAL_NEED_TYPES : MATERIAL_NEED_TYPES if MatchingServices::Policy.need_types.empty?
+
+      (social ? SOCIAL_NEED_ORDER : MATERIAL_NEED_ORDER).filter_map { |slot| need_type_of(slot) }
     end
 
     private
+
+    def need_type_of slot
+      case slot
+      when 'outing' then MatchingServices::Policy.need_type?('outing') ? 'need_outing' : 'outing'
+      when 'neighborhood' then MatchingServices::Policy.need_type?('neighborhood') ? 'need_neighborhood' : 'neighborhood'
+      when 'content' then 'need_content' if MatchingServices::Policy.need_type?('content')
+      else slot
+      end
+    end
 
     def choice candidate, type, mode
       candidate.reason_codes = reason_codes(candidate, type, mode)
@@ -123,16 +158,22 @@ module NextSteps
     # At most two codes: the main reason, then the strongest score component
     # (design.md, decision 11).
     def reason_codes candidate, type, mode
-      main = if mode == 'need'
-        candidate.kind == 'poi' ? 'poi_for_need' : 'answers_your_need'
-      else
-        type_reason(candidate, type)
-      end
+      main = mode == 'need' ? need_reason(candidate, type) : type_reason(candidate, type)
 
       # the user is already in the group: the invitation to write is explanation enough (PM, 25/11/2026)
       return [main] if candidate.kind == 'post_message'
 
       [main, component_reason(candidate)].compact.uniq.first(2)
+    end
+
+    # a gesture has no text to answer: it keeps its own sentence
+    def need_reason candidate, type
+      return 'poi_for_need' if candidate.kind == 'poi'
+      return 'content_for_need' if candidate.kind == 'content_path'
+      return 'request_for_your_offer' if type == 'need_request'
+      return type_reason(candidate, type) if candidate.kind == 'smalltalk'
+
+      'answers_your_need'
     end
 
     def type_reason candidate, type

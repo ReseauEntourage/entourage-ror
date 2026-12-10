@@ -37,6 +37,39 @@ describe MatchingServices::PendingProcessor do
     expect(result).to have_attributes(matched: 0, remaining: 0)
   end
 
+  context 'with the catalogue' do
+    let!(:poi) { create(:poi, name: 'Laverie solidaire') }
+
+    it 'embeds it once the entraides are done, when the matching is on' do
+      allow(MatchingServices::Policy).to receive(:enabled?).and_return(true)
+      request_for(action)
+
+      expect(result).to have_attributes(matched: 1, catalog_embedded: 1, catalog_remaining: 0)
+      expect(Embedding.where(embeddable_type: 'Poi').count).to eq(1)
+    end
+
+    it 'loads the model for the catalogue alone when nothing waits' do
+      allow(MatchingServices::Policy).to receive(:enabled?).and_return(true)
+
+      expect(EmbeddingServices::Model).to receive(:warm_up).and_call_original
+      expect(result).to have_attributes(matched: 0, catalog_embedded: 1)
+    end
+
+    it 'does not load the model when everything is embedded' do
+      allow(MatchingServices::Policy).to receive(:enabled?).and_return(true)
+      described_class.new.call
+
+      expect(EmbeddingServices::Model).not_to receive(:warm_up)
+      expect(result).to have_attributes(matched: 0, catalog_embedded: nil)
+    end
+
+    it 'leaves it alone while the matching is off' do
+      expect(EmbeddingServices::Model).not_to receive(:warm_up)
+      expect(result).to have_attributes(catalog_embedded: nil)
+      expect(Embedding.count).to eq(0)
+    end
+  end
+
   it 'leaves alone what is already done' do
     request = request_for(action, status: 'error')
 

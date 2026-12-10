@@ -14,6 +14,7 @@ module NextStepsHelper
   NEXT_STEP_ENDING_STATUSES = {
     'expired' => 'expirée',
     'closed' => 'close (cible disparue)',
+    'superseded' => 'remplacée par une nouvelle demande',
     'realised' => 'réalisée'
   }.freeze
 

@@ -1,7 +1,11 @@
 module NextSteps
-  # A need the engine answers before the segment rules. Today it comes from the
-  # user's latest open solicitation of less than 30 days; the chat will be able
-  # to build one too, hence a plain value rather than a Solicitation.
+  # A need the engine answers before the segment rules. It comes from the user's latest open solicitation of
+  # less than 30 days; or, when the answer of an author of an offer is on (SEMANTIC_NEED_TYPES has `request`),
+  # from the latest open offer, if it is more recent than the solicitation: the engine then suggests the
+  # requests close to the offer (source 'contribution'). The chat will be able to build one too, hence a plain
+  # value rather than a Solicitation.
+  #
+  # solicitation_id: the id of the request or the offer the need comes from.
   #
   # vector: the meaning of the solicitation (title and description), computed by
   # the local model after its creation (semantic_matching:process_pending, hourly); nil until then, or when the
@@ -12,24 +16,30 @@ module NextSteps
     MAX_AGE = 30.days
 
     def self.for user, now: Time.zone.now
-      solicitation = Solicitation
+      solicitation = latest_open(Solicitation, user, now)
+      contribution = latest_open(Contribution, user, now) if MatchingServices::Policy.need_type?('request')
+
+      entraide = [solicitation, contribution].compact.max_by(&:created_at)
+      return unless entraide
+
+      new(
+        solicitation_id: entraide.id,
+        title: entraide.title,
+        sections: entraide.section_list,
+        latitude: entraide.latitude,
+        longitude: entraide.longitude,
+        source: entraide.is_a?(Contribution) ? 'contribution' : 'solicitation',
+        created_at: entraide.created_at,
+        vector: vector_of(entraide)
+      )
+    end
+
+    def self.latest_open klass, user, now
+      klass
         .where(user_id: user.id, status: :open)
         .where('entourages.created_at > ?', now - MAX_AGE)
         .reorder(created_at: :desc)
         .first
-
-      return unless solicitation
-
-      new(
-        solicitation_id: solicitation.id,
-        title: solicitation.title,
-        sections: solicitation.section_list,
-        latitude: solicitation.latitude,
-        longitude: solicitation.longitude,
-        source: 'solicitation',
-        created_at: solicitation.created_at,
-        vector: vector_of(solicitation)
-      )
     end
 
     def self.vector_of solicitation
@@ -40,6 +50,11 @@ module NextSteps
 
     def semantic?
       vector.present?
+    end
+
+    # the author of an offer, who is shown the requests close to it
+    def contribution?
+      source == 'contribution'
     end
   end
 end

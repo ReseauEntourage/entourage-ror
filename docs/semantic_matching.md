@@ -39,11 +39,53 @@ plutôt que leur seule catégorie.
 Drapeau coupé (valeur par défaut) : le moteur garde l'ancien comportement par section, et aucun matching
 n'est lancé (l'ancien appelait une API OpenAI qui n'existe plus).
 
+## Répondre à un besoin par le sens (change `add-need-suggestions`)
+
+Le moteur « Votre prochain pas » ne lisait le sens que pour les offres. Il le lit désormais pour les **lieux
+solidaires, les événements, les groupes et les contenus**, et propose à l'auteur d'une offre les **demandes** proches
+de son offre. Décisions du PM du 10/12/2026.
+
+- **Drapeaux** (API) :
+  - `SEMANTIC_NEED_TYPES` : liste, parmi `poi,outing,neighborhood,content,request`, des types qui répondent par le sens.
+    **Vide par défaut** : le moteur se comporte exactement comme avant (offres par le sens, lieux par la table fixe,
+    événements et groupes par section). La mise en service se fait d'un coup, après l'étalonnage (tous les types).
+  - `SEMANTIC_NEED_REPLACE_HERO=true` : une nouvelle demande remplace la suggestion principale en cours.
+  - `SEMANTIC_MATCHING_ENABLED=false` coupe tout.
+- **Ordre** (`NextSteps::Selector`), pour un besoin « Service, Vêtement, Équipement, Produit d'hygiène » :
+  offre, lieu, événement, contenu, groupe ; pour « Temps de partage » : événement, offre, groupe, Bonnes ondes,
+  contenu. Bonnes ondes est proposé sans lire le texte.
+- **Seuils par type** (`MatchingServices::Policy`) : `SEMANTIC_MATCHING_<TYPE>_SAME_CATEGORY_MIN` et
+  `SEMANTIC_MATCHING_<TYPE>_OTHER_CATEGORY_MIN`, avec `TYPE` parmi `OFFER`, `REQUEST`, `POI`, `OUTING`, `NEIGHBORHOOD`,
+  `RESOURCE`. Sans valeur propre, un type garde 0,42 et 0,55. La « même catégorie » est la catégorie de la
+  table `SECTION_POI_CATEGORIES` pour un lieu (bonus, plus un filtre), les centres d'intérêt communs pour un événement ou
+  un groupe, le contenu épinglé pour le profil.
+- **Lieux** : sens seulement, sans repli sur la table, dans `min(rayon de déplacement, 5 km)`. **Événements** : en
+  ligne ou de la zone, à moins de 30 jours. **Contenus** : un mini-parcours de 1 à 3 contenus non lus
+  (à confirmer avec les équipes mobile avant d'activer `content`).
+- **Le catalogue est vectorisé par la tâche horaire** (`EmbeddingServices::Catalog`, après les entraides en attente,
+  `CATALOG_MAX_MINUTES` = 15 par défaut) : événements à venir (30 jours), groupes publics, lieux validés, contenus
+  actifs. `process_pending` ne charge le modèle que s'il y a quelque chose à vectoriser. Premier remplissage :
+  `semantic_matching:backfill_catalog` (`MAX_MINUTES`, 60 par défaut), dans un dyno ponctuel de 2,5 Go, **avant**
+  d'activer `SEMANTIC_NEED_TYPES`. Coût mesuré : environ 12 ms par texte de 120 caractères, 42 ms à 400, 361 ms à
+  2 000 (1 thread, hors Rails) ; un catalogue de 10 000 lieux demande de l'ordre de 7 minutes, une fois. Tant que
+  `SEMANTIC_MATCHING_ENABLED` n'est pas à `true`, la tâche horaire ne vectorise pas le catalogue.
+- **Remplacement de la suggestion principale** : une seule fois par demande, seulement si la demande a un vecteur et une
+  réponse par le sens, et si la suggestion en cours n'a pas été ouverte. L'ancienne passe au statut `superseded` et
+  n'est **pas** comptée comme proposée : elle peut revenir au cycle de 7 jours suivant. Le coût : un appel de
+  l'accueil recalcule les candidats de besoin (jusqu'à quatre requêtes de similarité) tant qu'une demande récente n'a
+  pas encore donné lieu à un remplacement.
+- **Auteur d'une offre** : sa dernière offre ouverte de moins de 30 jours, si elle est plus récente que sa dernière
+  demande, devient son besoin : il se voit proposer des demandes proches (type `request`).
+- **Délai d'expiration des requêtes en production : 2 s.** Chaque fournisseur filtre par zone et exclusions avant la
+  similarité, avec `LIMIT 50`. Avant d'activer un type : `EXPLAIN (ANALYZE)` de sa requête sur la préprod, et relever le
+  nombre de requêtes de l'accueil.
+
 ## Les tâches
 
 | Tâche | Rôle | Où / quand |
 |---|---|---|
-| `semantic_matching:process_pending` | calcule vecteurs et recommandations des entraides en attente ; sans rien en attente, s'arrête avant de charger le modèle | Heroku Scheduler, **toutes les heures**, dyno ponctuel d'au moins 2,5 Go (Performance-M) sur l'application back-office |
+| `semantic_matching:process_pending` | calcule vecteurs et recommandations des entraides en attente, puis vectorise le catalogue ; sans rien à faire, s'arrête avant de charger le modèle | Heroku Scheduler, **toutes les heures**, dyno ponctuel d'au moins 2,5 Go (Performance-M) sur l'application back-office |
+| `semantic_matching:backfill_catalog` | vectorise les événements, groupes, lieux et contenus (avant d'activer `SEMANTIC_NEED_TYPES`) | une fois, dyno ponctuel d'au moins 2,5 Go |
 | `semantic_matching:purge` | supprime les vecteurs inutilisables (RGPD) | Heroku Scheduler, chaque jour, dyno standard |
 | `semantic_matching:backfill` | vectorise les entraides ouvertes de moins de 30 jours (avant d'activer) | une fois, dyno ponctuel d'au moins 2,5 Go |
 | `semantic_matching:publish_model` | envoie les fichiers du modèle sur S3 | une fois par modèle, depuis un poste de développement |
@@ -86,13 +128,18 @@ Les commandes `heroku` sont à lancer par une personne habilitée.
    Une ligne = l'extension est proposée ; aucune = la version de PostgreSQL de l'instance ne la propose pas.
    Après le déploiement, `installed_version` est renseigné, et `schema_migrations` contient `20261201100000`. Il n'y a plus de process à démarrer : `worker_embeddings` n'existe plus.
 2. Créer le bucket (ou un préfixe d'un bucket existant) et y publier le modèle (`publish_model`).
-3. Poser `EMBEDDING_MODEL_BUCKET` sur le back-office et vérifier :
-   `heroku run:detached --size=performance-m bin/rails semantic_matching:download_model -a <back-office>`.
+3. Poser `EMBEDDING_MODEL_BUCKET` sur le back-office et vérifier que le modèle se charge dans un dyno
+   ponctuel de 2,5 Go : de préférence par un job temporaire de Heroku Scheduler (`bin/rails
+   semantic_matching:download_model`, Performance-M, « Run once »), qu'on supprime ensuite. Un
+   `heroku run:detached --size=performance-m …` lancé **par une personne habilitée** convient aussi ; il n'est jamais
+   lancé par l'assistant de développement (voir `CLAUDE.md`).
 4. `semantic_matching:backfill` dans un dyno ponctuel d'au moins 2,5 Go : vectorise les entraides ouvertes de
    moins de 30 jours.
-5. `SEMANTIC_MATCHING_ENABLED=true` sur l'API et sur le back-office.
-6. Planifier dans Heroku Scheduler (back-office) : `bin/rails semantic_matching:process_pending` toutes les
-   heures (dyno Performance-M), et `bin/rails semantic_matching:purge` chaque jour.
+5. **Planifier** dans Heroku Scheduler (back-office) : `bin/rails semantic_matching:process_pending` toutes les
+   heures (dyno Performance-M), et `bin/rails semantic_matching:purge` chaque jour. La tâche horaire doit tourner
+   **avant** d'activer le drapeau : sans elle, une entraide publiée après l'activation reste sans vecteur, donc
+   sans réponse, tant que personne ne la traite.
+6. `SEMANTIC_MATCHING_ENABLED=true` sur l'API et sur le back-office.
 
 Retour arrière : `SEMANTIC_MATCHING_ENABLED=false`. Le moteur retrouve son comportement par section, et plus
 aucun matching n'est mis en attente.
@@ -138,7 +185,23 @@ Résultats sur le jeu fictif (18 demandes, 27 offres) :
 
 Les seuils se règlent sans livraison : `SEMANTIC_MATCHING_SAME_CATEGORY_MIN`,
 `SEMANTIC_MATCHING_OTHER_CATEGORY_MIN`, `SEMANTIC_MATCHING_SAME_CATEGORY_BONUS`. **À refaire sur de
-vraies entraides étiquetées par l'équipe terrain** : le jeu fictif est petit et a été écrit par nous.
+vraies entraides étiquetées** : le jeu fictif est petit et a été écrit par nous.
+
+Le jeu contient aussi des lieux, événements, groupes et contenus fictifs, avec des étiquettes sur une dizaine de
+demandes (`relevant_pois`, `related_pois`…). `semantic_matching:calibrate` imprime un rapport par type, avec les seuils
+du type. Résultats avec mpnet et les seuils par défaut : lieux 4 bonnes sur 6 (2 rien, 0 mauvaise, 0 suggestion
+inadaptée sans bonne réponse) ; événements 1 sur 1 attendue, groupes 2 sur 2, contenus 3 sur 3 (aucune mauvaise ;
+les demandes étiquetées sans réponse attendue ne reçoivent rien). Échantillon très petit : il ne dit pas que les
+seuils par défaut conviennent, seulement qu'ils ne sont pas absurdes.
+
+**Étalonnage a priori** (décision du 10/12/2026) : l'équipe étiquette un jeu de paires réelles (demande, candidat de
+chaque type : répond, voisine, sans rapport) **avant** la mise en production ; on l'évalue juste avant, avec
+`CALIBRATION=chemin bin/rails semantic_matching:calibrate`, et on règle les seuils par type. Le fichier reste hors du
+dépôt et est supprimé après usage ; le DPO est prévenu (de vrais textes servent à régler l'outil).
+
+Remarque : le modèle calcule par lots ; la composition d'un lot déplace une similarité de quelques millièmes, de quoi
+faire basculer un cas limite. `Calibration` vectorise donc les offres, puis les demandes, puis les autres types, pour
+que le rapport des offres reste stable quand on ajoute des types.
 
 ## RGPD
 
@@ -146,4 +209,7 @@ vraies entraides étiquetées par l'équipe terrain** : le jeu fictif est petit 
 - Un vecteur est une donnée personnelle dérivée : il est supprimé à la fermeture de l'entraide (la
   suppression d'un compte ferme ses entraides) et purgé chaque jour au-delà de 30 jours, ou quand
   l'événement est passé.
+- Les vecteurs des lieux, contenus, événements et groupes décrivent du contenu public : ils ne sont pas personnels.
+  Le vecteur d'une demande ou d'une offre l'est, avec le même régime. Un lieu qui n'est plus validé et un groupe
+  devenu privé perdent leur vecteur à la purge.
 - Le modèle ne déduit rien d'autre que la proximité de deux textes : pas de classement des personnes.

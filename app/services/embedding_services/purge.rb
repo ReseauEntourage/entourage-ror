@@ -13,12 +13,23 @@ module EmbeddingServices
         closed: of_entourages(Entourage.unscoped.where.not(status: %w[open full])),
         old_entraides: of_entourages(Entourage.unscoped.where(group_type: :action).where('created_at < ?', now - ENTRAIDE_MAX_AGE)),
         past_outings: of_entourages(Entourage.unscoped.where(group_type: :outing).where("metadata->>'starts_at' < ?", now)),
+        unlisted_pois: unlisted_pois,
+        private_neighborhoods: private_neighborhoods,
         orphans: orphans
       }
     end
 
     def self.of_entourages scope
       Embedding.where(embeddable_type: 'Entourage', embeddable_id: scope.select(:id)).delete_all
+    end
+
+    # a lieu that is no longer validated is no longer suggested
+    def self.unlisted_pois
+      Embedding.where(embeddable_type: 'Poi', embeddable_id: Poi.where(validated: false).select(:id)).delete_all
+    end
+
+    def self.private_neighborhoods
+      Embedding.where(embeddable_type: 'Neighborhood', embeddable_id: Neighborhood.where(public: false).select(:id)).delete_all
     end
 
     # the records were deleted without their callbacks, or are no longer visible (deleted groups, resources)

@@ -38,22 +38,54 @@ offers:
   o26: { section: services, title: "Aide pour écrire un CV", description: "Je relis et j'améliore votre CV et votre lettre de motivation." }
   o27: { section: equipment, title: "Je donne une tente", description: "Tente 2 places, montée une fois." }
 
+# Lieux solidaires, événements, groupes et contenus (fictifs aussi). Un candidat de la `section` de la demande est
+# de la même catégorie. Les demandes sont étiquetées pour un type avec relevant_<type> / related_<type> : une
+# demande sans étiquette pour un type n'entre pas dans son rapport.
+pois:
+  p1: { section: services, title: "Laverie en libre-service", category: "Laver son linge", description: "Machines à laver et sèche-linge, ouvert tous les jours, jetons à l'accueil." }
+  p2: { section: services, title: "Imprimerie solidaire", category: "S'orienter", description: "Impression et photocopie de CV et de documents administratifs à prix coûtant." }
+  p3: { section: hygiene, title: "Bains-douches municipaux", category: "Douches", description: "Douches chaudes gratuites, serviette fournie, sans rendez-vous." }
+  p4: { section: clothes, title: "Vestiaire solidaire", category: "Vêtements, matériel", description: "Vêtements et chaussures gratuits pour adultes et enfants." }
+  p5: { section: hygiene, title: "Toilettes publiques", category: "Toilettes", description: "" }
+  p6: { section: services, title: "Bagagerie solidaire", category: "Bagageries", description: "Consigne gratuite pour les personnes sans domicile, la journée." }
+  p7: { section: social, title: "Accueil de jour", category: "S'occuper de soi", description: "Un café, un lieu au chaud pour se reposer et discuter." }
+
+outings:
+  e1: { section: social, title: "Atelier de conversation en français", description: "Chaque mardi, on discute pour pratiquer le français, tous niveaux." }
+  e2: { section: social, title: "Tournoi d'échecs amical", description: "Venez jouer aux échecs, débutants bienvenus." }
+  e3: { section: services, title: "Permanence d'aide administrative", description: "Des bénévoles vous aident pour la CAF, la CPAM et les impôts." }
+  e4: { section: social, title: "Concert de guitare au parc", description: "Un après-midi musical ouvert à toutes et tous." }
+  e5: { section: social, title: "Repas partagé de quartier", description: "Chacun apporte un plat, on mange ensemble le samedi midi." }
+
+neighborhoods:
+  g1: { section: social, title: "Joueurs d'échecs du quartier", description: "On se retrouve pour jouer aux échecs et partager nos parties." }
+  g2: { section: social, title: "Apprendre le français ensemble", description: "Groupe d'entraide pour pratiquer le français entre voisins." }
+  g3: { section: social, title: "Guitaristes débutants", description: "Échanger des conseils et jouer ensemble." }
+  g4: { section: services, title: "Vélos et réparations", description: "On s'entraide pour réparer nos vélos." }
+
+resources:
+  c1: { section: services, title: "Comprendre un courrier de la CAF", description: "Les mots clés d'un courrier de la CAF et comment répondre dans les délais." }
+  c2: { section: services, title: "Réussir son CV", description: "Mettre en forme un CV, rédiger une lettre de motivation et se préparer à un entretien." }
+  c3: { section: hygiene, title: "Prendre soin de soi dans la rue", description: "Conseils pour l'hygiène quand on n'a pas accès à une salle de bain." }
+  c4: { section: social, title: "Rompre l'isolement", description: "Comprendre la solitude et trouver des lieux et des personnes pour en parler." }
+  c5: { section: social, title: "Qu'est-ce qu'un bénévole ?", description: "Devenir bénévole chez Entourage." }
+
 requests:
-  r1: { section: services, title: "Laver mon linge", description: "", relevant: [o1, o2, o3], related: [o4, o24] }
+  r1: { section: services, title: "Laver mon linge", description: "", relevant: [o1, o2, o3], related: [o4, o24], relevant_pois: [p1], related_pois: [], relevant_outings: [], relevant_resources: [] }
   r2: { section: equipment, title: "Besoin d'une machine pour laver mes vêtements", description: "Je dors dans ma voiture et je n'ai pas accès à une laverie.", relevant: [o1, o2, o3], related: [o4, o24] }
-  r3: { section: services, title: "Imprimer mon CV", description: "J'ai un entretien jeudi, il me faut 3 exemplaires.", relevant: [o5], related: [o26] }
+  r3: { section: services, title: "Imprimer mon CV", description: "J'ai un entretien jeudi, il me faut 3 exemplaires.", relevant: [o5], related: [o26], relevant_pois: [p2], related_pois: [], relevant_resources: [c2], related_resources: [] }
   r4: { section: equipment, title: "Duvet", description: "Il commence à faire très froid la nuit.", relevant: [o6], related: [o12, o27] }
-  r5: { section: clothes, title: "Chaussures", description: "Mes chaussures sont trouées, je fais du 43.", relevant: [o7], related: [] }
-  r6: { section: social, title: "Parler à quelqu'un", description: "Je me sens seul depuis que je suis arrivé dans le quartier.", relevant: [o8], related: [o14] }
-  r7: { section: services, title: "Dossier CAF", description: "Je ne comprends pas le courrier de la CAF, besoin d'aide pour répondre.", relevant: [o9], related: [] }
+  r5: { section: clothes, title: "Chaussures", description: "Mes chaussures sont trouées, je fais du 43.", relevant: [o7], related: [], relevant_pois: [p4], related_pois: [] }
+  r6: { section: social, title: "Parler à quelqu'un", description: "Je me sens seul depuis que je suis arrivé dans le quartier.", relevant: [o8], related: [o14], relevant_outings: [e5], related_outings: [e4], relevant_neighborhoods: [], related_neighborhoods: [g2] }
+  r7: { section: services, title: "Dossier CAF", description: "Je ne comprends pas le courrier de la CAF, besoin d'aide pour répondre.", relevant: [o9], related: [], relevant_outings: [e3], related_outings: [], relevant_resources: [c1], related_resources: [] }
   r8: { section: equipment, title: "Recharger mon portable", description: "", relevant: [o10, o18], related: [] }
-  r9: { section: hygiene, title: "Savon et dentifrice", description: "", relevant: [o11], related: [] }
+  r9: { section: hygiene, title: "Savon et dentifrice", description: "", relevant: [o11], related: [], relevant_pois: [p3], related_pois: [p5] }
   r10: { section: clothes, title: "Il me faut un blouson", description: "Je n'ai qu'un pull pour l'hiver, taille L.", relevant: [o12], related: [] }
-  r11: { section: services, title: "Laisser mon sac quelque part", description: "J'ai un rendez-vous à la mairie et je ne peux pas y aller avec toutes mes affaires.", relevant: [o13], related: [] }
-  r12: { section: social, title: "Apprendre le français", description: "Je suis arrivé d'Afghanistan il y a 6 mois.", relevant: [o14], related: [] }
-  r13: { section: hygiene, title: "Me laver", description: "Je n'ai pas pu prendre de douche depuis une semaine.", relevant: [o23], related: [o11] }
+  r11: { section: services, title: "Laisser mon sac quelque part", description: "J'ai un rendez-vous à la mairie et je ne peux pas y aller avec toutes mes affaires.", relevant: [o13], related: [], relevant_pois: [p6], related_pois: [] }
+  r12: { section: social, title: "Apprendre le français", description: "Je suis arrivé d'Afghanistan il y a 6 mois.", relevant: [o14], related: [], relevant_outings: [e1], related_outings: [], relevant_neighborhoods: [g2], related_neighborhoods: [] }
+  r13: { section: hygiene, title: "Me laver", description: "Je n'ai pas pu prendre de douche depuis une semaine.", relevant: [o23], related: [o11], relevant_pois: [p3], related_pois: [p5], relevant_resources: [c3], related_resources: [] }
   r14: { section: services, title: "Manger un repas chaud", description: "", relevant: [o17], related: [] }
-  r15: { section: equipment, title: "Mon vélo est cassé", description: "C'est mon seul moyen pour aller travailler.", relevant: [o21], related: [] }
+  r15: { section: equipment, title: "Mon vélo est cassé", description: "C'est mon seul moyen pour aller travailler.", relevant: [o21], related: [], relevant_neighborhoods: [g4], related_neighborhoods: [] }
   r16: { section: clothes, title: "Habits pour mon bébé", description: "Ma fille a 6 mois.", relevant: [o22], related: [] }
   r17: { section: services, title: "Rdv chez le médecin", description: "J'ai peur d'y aller seule, quelqu'un peut m'accompagner ?", relevant: [o19], related: [] }
   r18: { section: hygiene, title: "lavage vetement", description: "", relevant: [o1, o2, o3], related: [o4, o24] }

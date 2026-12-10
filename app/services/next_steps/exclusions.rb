@@ -3,7 +3,8 @@ module NextSteps
   #
   # From the engine's own history (next_steps):
   # - hero: proposed as hero less than 30 days ago, whatever its outcome, or
-  #   ignored less than 30 days ago;
+  #   ignored less than 30 days ago; except a hero replaced by the need of a new request (superseded), which
+  #   is not counted as proposed and can come back (PM, 10/12/2026);
   # - others: the active hero, or ignored less than 30 days ago;
   # - both: realised through a tap (lieu solidaire, devenir bénévole).
   #
@@ -137,7 +138,7 @@ module NextSteps
     # [kind, target_type, target_id, target_ids] of the next steps that exclude a target
     def engine_keys
       @engine_keys ||= begin
-        steps = NextStep.where(user_id: user.id)
+        steps = NextStep.where(user_id: user.id).where.not(status: 'superseded')
 
         window = if placement == :hero
           steps.where('first_displayed_at > :since OR ignored_at > :since', since: since)

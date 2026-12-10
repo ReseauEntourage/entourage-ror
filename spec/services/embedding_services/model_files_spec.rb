@@ -5,31 +5,43 @@ describe EmbeddingServices::ModelFiles do
   let(:name) { 'Xenova/some-model' }
   let(:files) { described_class.filenames(dtype: 'q8') }
 
-  # an S3 bucket in memory: the objects know their size, and write their content when downloaded
+  # an S3 bucket in memory: the objects know their size, and the transfer manager (the same double, like the
+  # real one it reads and writes the bucket) copies their content from and to the disk
   class FakeBucket
-    FakeObject = Struct.new(:contents, :key, :uploads) do
+    FakeObject = Struct.new(:contents) do
       def exists? = !contents.nil?
       def content_length = contents.bytesize
-      def download_file(path) = File.write(path, contents)
-      def upload_file(path) = (uploads[key] = File.read(path))
     end
 
-    attr_reader :uploads
+    attr_reader :uploads, :bucket_name
 
     def initialize(contents = {})
       @contents = contents
       @uploads = {}
+      @bucket_name = 'fake-bucket'
     end
 
     def object(key)
-      FakeObject.new(@contents[key], key, @uploads)
+      FakeObject.new(@contents[key])
+    end
+
+    def download_file(path, bucket:, key:)
+      raise ArgumentError, bucket unless bucket == bucket_name
+
+      File.write(path, @contents.fetch(key))
+    end
+
+    def upload_file(path, bucket:, key:)
+      raise ArgumentError, bucket unless bucket == bucket_name
+
+      uploads[key] = File.read(path)
     end
   end
 
   after { FileUtils.rm_rf(cache_dir) }
 
   def model_files(bucket)
-    described_class.new(bucket: bucket, name: name, dtype: 'q8', cache_dir: cache_dir, prefix: 'mirror')
+    described_class.new(bucket: bucket, transfer_manager: bucket, name: name, dtype: 'q8', cache_dir: cache_dir, prefix: 'mirror')
   end
 
   def full_bucket

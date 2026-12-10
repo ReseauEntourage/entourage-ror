@@ -5,7 +5,9 @@
 class NextStep < ApplicationRecord
   KINDS = %w[outing neighborhood action content_path smalltalk poi post_message become_ambassador].freeze
   MODES = %w[segment need].freeze
-  STATUSES = %w[active realised ignored expired closed].freeze
+  # superseded: replaced by the need of a new request before its end; unlike the others it is never counted as
+  # proposed (NextSteps::Exclusions), so it can come back
+  STATUSES = %w[active realised ignored expired closed superseded].freeze
   SEGMENT_SOURCES = %w[computed assumed_new assumed_returning team].freeze
 
   # model of each kind's target; content_path keeps its 3 resources in target_ids
@@ -60,5 +62,9 @@ class NextStep < ApplicationRecord
 
   def close! at: Time.zone.now
     update!(status: 'closed', closed_at: at)
+  end
+
+  def supersede! at: Time.zone.now
+    update!(status: 'superseded', closed_at: at)
   end
 end
