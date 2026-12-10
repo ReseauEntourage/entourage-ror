@@ -32,9 +32,11 @@ module EmbeddingServices
       ['config.json', 'tokenizer.json', 'tokenizer_config.json', "onnx/model#{suffix}.onnx"]
     end
 
-    # @param bucket anything that answers #object(key): Storage::Bucket, a double in the tests
-    def initialize bucket: nil, name: Model::NAME, dtype: Model::DTYPE, cache_dir: nil, prefix: self.class.prefix
+    # @param bucket anything that answers #bucket_name and #object(key): Storage::Bucket, a double in the tests
+    # @param transfer_manager anything that answers #upload_file and #download_file like Aws::S3::TransferManager
+    def initialize bucket: nil, transfer_manager: nil, name: Model::NAME, dtype: Model::DTYPE, cache_dir: nil, prefix: self.class.prefix
       @bucket = bucket
+      @transfer_manager = transfer_manager
       @name = name
       @dtype = dtype
       @cache_dir = cache_dir
@@ -42,7 +44,8 @@ module EmbeddingServices
     end
 
     # Brings the files of the bucket to the cache of informers, those that are missing or whose size differs.
-    # Written under a temporary name: an interrupted download never leaves a truncated model behind.
+    # The transfer manager writes to a temporary file and moves it into place once complete: an interrupted
+    # download never leaves a truncated model behind.
     # @return [Array<String>] the files downloaded
     def fetch
       self.class.filenames(dtype: dtype).select do |filename|
@@ -52,7 +55,7 @@ module EmbeddingServices
         path = local_path(filename)
         next false if File.exist?(path) && File.size(path) == object.content_length
 
-        download(object, path)
+        download(filename, path)
         true
       end
     end
@@ -62,7 +65,7 @@ module EmbeddingServices
     def publish
       self.class.filenames(dtype: dtype).map do |filename|
         path = ensure_local(filename)
-        bucket.object(key(filename)).upload_file(path)
+        transfer_manager.upload_file(path, bucket: bucket.bucket_name, key: key(filename))
 
         key(filename)
       end
@@ -88,18 +91,21 @@ module EmbeddingServices
       self.class.bucket_name
     end
 
+    # Aws::S3::Object#upload_file and #download_file are deprecated by the SDK in favour of the transfer manager.
+    # Built after the bucket: Storage::Bucket sets the region and the credentials of the SDK.
+    def transfer_manager
+      bucket
+      @transfer_manager ||= Aws::S3::TransferManager.new
+    end
+
     def cache_dir
       @cache_dir ||= Model.cache_dir
     end
 
-    def download object, path
+    def download filename, path
       FileUtils.mkdir_p(File.dirname(path))
-      partial = "#{path}.part"
 
-      object.download_file(partial)
-      File.rename(partial, path)
-    ensure
-      FileUtils.rm_f(partial) if partial
+      transfer_manager.download_file(path, bucket: bucket.bucket_name, key: key(filename))
     end
 
     # the file of the cache, fetched from the hub of informers when it is not there yet
