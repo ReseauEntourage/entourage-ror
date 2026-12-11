@@ -17,7 +17,7 @@ module UserServices
 
       return callback.on_invalid_phone_format unless LegacyPhoneValidator.new(phone: params[:phone]).valid?
 
-      sms_code = sms_code || UserServices::SmsCode.new.code
+      sms_code = sms_code || UserServices::SmsCode.new.code(phone: params[:phone])
       user = new_user(sms_code)
       UserService.sync_roles(user)
 
