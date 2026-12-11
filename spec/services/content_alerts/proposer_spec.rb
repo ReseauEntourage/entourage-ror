@@ -96,6 +96,12 @@ RSpec.describe ContentAlerts::Proposer do
     expect(propose).to have_attributes(proposed: 0)
   end
 
+  it 'does not even compare contents more than 40 km apart (the longest travel distance)' do
+    offer.update_columns(latitude: 49.76, longitude: 2.3522) # about 100 km north
+
+    expect(propose).to have_attributes(pairs: 0, proposed: 0)
+  end
+
   it 'leaves out a request the person already answered' do
     create(:join_request, user: author, joinable: Entourage.find(offer.id), status: :accepted)
 

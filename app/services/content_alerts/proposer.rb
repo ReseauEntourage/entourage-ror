@@ -25,6 +25,12 @@ module ContentAlerts
       'outing' => "t.group_type = 'outing' AND t.status IN ('open', 'full') AND t.metadata->>'starts_at' >= :now AND t.metadata->>'starts_at' <= :horizon"
     }.freeze
 
+    # No travel distance goes beyond 40 km (UserService.travel_distance): a pair further apart than this box can
+    # never be visible, whatever the person set. It is the only filter the index on the place can serve, and it
+    # keeps the number of vector comparisons proportional to the neighbourhood, not to the whole country.
+    LATITUDE_SPAN = 0.4
+    LONGITUDE_SPAN = 0.6
+
     # [type of the content, kind of subject]
     RELATIONS = [%w[offer request], %w[outing request], %w[request offer]].freeze
 
@@ -68,6 +74,8 @@ module ContentAlerts
         JOIN embeddings te ON te.embeddable_type = 'Entourage' AND te.embeddable_id = t.id AND te.model = :model
         WHERE s.group_type = 'action' AND #{SUBJECTS.fetch(subject_kind)} AND s.created_at > :since
           AND s.user_id <> t.user_id
+          AND (t.online = true OR (s.latitude BETWEEN t.latitude - :lat_span AND t.latitude + :lat_span
+                                   AND s.longitude BETWEEN t.longitude - :lng_span AND t.longitude + :lng_span))
           AND (s.created_at > :window OR t.created_at > :window)
           AND (1 - (se.vector <=> te.vector)) >= :minimum
           AND NOT EXISTS (
@@ -85,7 +93,9 @@ module ContentAlerts
         now: @now,
         horizon: @now + NextSteps::Providers::HORIZON,
         minimum: [Settings.minimum(type, same_category: true), Settings.minimum(type, same_category: false)].min,
-        limit: Settings::MAX_PAIRS
+        limit: Settings::MAX_PAIRS,
+        lat_span: LATITUDE_SPAN,
+        lng_span: LONGITUDE_SPAN
       }
 
       rows = ActiveRecord::Base.connection.select_all(ActiveRecord::Base.sanitize_sql_array([sql, binds])).to_a
