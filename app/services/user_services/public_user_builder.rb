@@ -10,7 +10,7 @@ module UserServices
       user.user_type = 'public'
       user.community = community.slug
       user.token = token
-      user.sms_code = sms_code || UserServices::SmsCode.new.code
+      user.sms_code = sms_code || UserServices::SmsCode.new.code(phone: user.phone)
       user.roles =
         case user.community
         when 'pfp'
