@@ -926,6 +926,8 @@ Rails.application.routes.draw do
         post :alerts, to: 'team_alerts#raise_alert'
       end
 
+      post 'slack/events' => 'slack_events#create'
+
       resources :tags, only: [] do
         collection do
           get :interests
