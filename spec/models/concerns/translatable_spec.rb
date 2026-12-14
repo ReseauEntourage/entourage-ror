@@ -115,11 +115,11 @@ describe Translatable do
     end
   end
 
-  describe 'translatable?' do
-    it { expect(build(:neighborhood)).to be_translatable }
-    it { expect(build(:outing)).to be_translatable }
-    it { expect(build(:chat_message, messageable: create(:neighborhood))).to be_translatable }
-    it { expect(build(:chat_message, messageable: create(:outing))).to be_translatable }
+  describe 'languages_to_translate' do
+    it { expect(build(:neighborhood).languages_to_translate).not_to be_empty }
+    it { expect(build(:outing).languages_to_translate).not_to be_empty }
+    it { expect(build(:chat_message, messageable: create(:neighborhood)).languages_to_translate).not_to be_empty }
+    it { expect(build(:chat_message, messageable: create(:outing)).languages_to_translate).not_to be_empty }
   end
 
   describe 'private conversations' do
@@ -136,16 +136,19 @@ describe Translatable do
     context 'between users who read the same language' do
       let(:conversation) { create(:conversation, participants: [french, other_french]) }
 
-      it 'are not translated: neither enqueued nor sent' do
+      it 'are never sent to the service, but their row is saved (it triggers the notification)' do
         message = create(:chat_message, messageable: conversation, user: french, content: 'Bonjour')
 
-        expect(message).not_to be_translatable
-        expect(TranslatorJob).not_to receive(:perform_async)
+        expect(message.languages_to_translate).to be_empty
         expect(TranslationServices::GoogleClient).not_to receive(:translate)
 
-        TranslationObserver.instance.after_commit(message)
+        ChatMessage.any_instance.stub(:translate_field!).and_call_original
         with_env('GOOGLE_TRANSLATE_API_KEY' => 'test-key') { message.translate! }
-        expect(Translation.where(instance: message)).to be_empty
+        ChatMessage.any_instance.stub(:translate_field!).and_return('foo')
+
+        stored = Translation.find_by(instance: message)
+        expect(stored.fr.content).to eq 'Bonjour'
+        expect(stored.en.content).to be_nil
       end
     end
 
@@ -155,7 +158,6 @@ describe Translatable do
       it 'are translated into the language of the other participant only' do
         message = message_in(conversation, french)
 
-        expect(message).to be_translatable
         expect(message.languages_to_translate).to eq [:en]
         expect(message_in(conversation, english).languages_to_translate).to eq [:fr]
       end
@@ -187,7 +189,7 @@ describe Translatable do
     context 'when the other participant reads a language the app does not translate' do
       let(:conversation) { create(:conversation, participants: [french, portuguese]) }
 
-      it { expect(message_in(conversation, french)).not_to be_translatable }
+      it { expect(message_in(conversation, french).languages_to_translate).to be_empty }
     end
 
     it 'do not translate into the language of the author' do
@@ -200,14 +202,14 @@ describe Translatable do
     it 'are not translated for a participant who reads Ukrainian, which is not translated for now' do
       conversation = create(:conversation, participants: [french, ukrainian])
 
-      expect(message_in(conversation, french)).not_to be_translatable
+      expect(message_in(conversation, french).languages_to_translate).to be_empty
     end
 
     it 'count only the accepted participants' do
       conversation = create(:conversation, participants: [french, other_french])
       create(:join_request, joinable: conversation, user: english, status: :pending)
 
-      expect(message_in(conversation, french)).not_to be_translatable
+      expect(message_in(conversation, french).languages_to_translate).to be_empty
     end
   end
 
@@ -262,17 +264,31 @@ describe Translatable do
       [ChatMessage, Entourage, Neighborhood].each { |klass| klass.any_instance.stub(:translate_field!).and_return('foo') }
     end
 
-    it 'stores nothing instead of empty translations when it fails' do
+    it 'saves the original and no empty translation when it fails, then raises so that the job is retried' do
       stub_request(:post, url).to_return(status: 500, body: '{}')
 
       expect { translate! }.to raise_error(TranslationServices::GoogleClient::RequestFailed)
-      expect(Translation.where(instance: record)).to be_empty
+
+      stored = Translation.find_by(instance: record)
+      expect(stored.fr.name).to eq 'Foo'
+      expect(stored.en.name).to be_nil
+      expect(Translation.text_presence(stored.en.name)).to be_nil
     end
 
-    it 'does nothing without key' do
+    it 'saves the original and sends nothing without key' do
       expect(TranslationServices::GoogleClient).not_to receive(:translate)
 
       with_env('GOOGLE_TRANSLATE_API_KEY' => nil) { record.translate! }
+
+      expect(Translation.find_by(instance: record).fr.name).to eq 'Foo'
+    end
+
+    it 'saves the original and sends nothing when the translations are disabled' do
+      expect(TranslationServices::GoogleClient).not_to receive(:translate)
+
+      with_env('GOOGLE_TRANSLATE_API_KEY' => 'test-key', 'DISABLE_TRANSLATIONS_ON_WRITE' => 'true') { record.translate! }
+
+      expect(Translation.find_by(instance: record).fr.name).to eq 'Foo'
     end
 
     it 'does not send again a text that is already translated from the same source' do

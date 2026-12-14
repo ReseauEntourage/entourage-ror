@@ -28,11 +28,22 @@ contre une boucle qui dépenserait.
 
 La clé voyage dans l'en-tête `X-Goog-Api-Key`, jamais dans l'URL ; les messages d'erreur ne contiennent jamais le texte envoyé.
 
+## Notifications : la traduction ne doit jamais les bloquer
+
+`PushNotificationTriggerObserver` ne déclenche **pas** la notification d'un nouveau `ChatMessage` à sa création : elle part à la **création
+de sa ligne `Translation`**. Conséquence, et règle de ce code : `Translatable#translate!` **enregistre toujours la ligne**, qu'il traduise ou non
+(pas de clé, `DISABLE_TRANSLATIONS_ON_WRITE`, conversation privée de même langue, service en panne, quota dépassé, clé refusée). La
+notification part donc dans tous les cas, avec le texte original quand il n'y a pas de traduction (`PushNotificationTrigger::I18nStruct`).
+`TranslationObserver` confie toujours un message au job, même quand les traductions sont désactivées.
+`spec/services/translation_push_notifications_spec.rb` vérifie ces cas : une seule notification par message, jamais deux.
+
 ## Comportement en cas d'erreur
 
-Toute erreur de l'API lève `TranslationServices::GoogleClient::RequestFailed` : `TranslatorJob` est relancé par Sidekiq et **rien n'est stocké**
-(avant, une traduction vide `""` était enregistrée sans bruit). Un texte déjà traduit depuis le même texte source n'est pas renvoyé à l'API
-(modification d'un seul champ, reprise après échec) : l'API se paie au caractère.
+Une erreur de l'API (`TranslationServices::GoogleClient::RequestFailed`) n'est jamais avalée : `translate!` enregistre ce qui a pu être traduit
+(jamais de traduction vide), **puis lève l'erreur** pour que `TranslatorJob` soit relancé (8 essais en une heure environ). La reprise ne
+renotifie pas : la ligne existe, elle est seulement mise à jour. Les erreurs qui ne passeront pas (clé refusée, requête invalide : 4xx hors
+408/429) ne sont pas relancées mais remontées à Sentry. Un texte déjà traduit depuis le même texte source n'est pas renvoyé à l'API (modification
+d'un seul champ, reprise après échec) : l'API se paie au caractère.
 
 La page de supervision « Traductions » teste le service à la demande (7 caractères facturés).
 

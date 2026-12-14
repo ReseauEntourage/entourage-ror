@@ -26,6 +26,12 @@ module TranslationServices
         super(message)
         @status = status
       end
+
+      # Worth trying again: the service is unreachable, overloaded, or the quota is exhausted (it resets).
+      # Not worth it: the key is refused, the request is invalid.
+      def retryable?
+        status.nil? || [408, 429].include?(status) || status >= 500
+      end
     end
 
     def self.api_key

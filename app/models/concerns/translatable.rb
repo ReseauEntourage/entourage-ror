@@ -11,16 +11,6 @@ module Translatable
     has_one :translation, as: :instance
   end
 
-  # Nothing to translate, or nobody to translate it for: the private conversations between users are only
-  # translated when the other participants read another language (see #languages_to_translate), so that
-  # most of them never reach the service.
-  def translatable?
-    return false unless translation_keys.any?
-    return true unless private_conversation_message?
-
-    languages_to_translate.any?
-  end
-
   # the languages a text is translated into, the language of its author excepted (it is stored as is)
   # - a group content (action, outing, neighborhood, message of a group): all the languages of the app;
   # - a message of a private conversation: the languages of the other participants, when they differ
@@ -35,19 +25,38 @@ module Translatable
     is_a?(ChatMessage) && messageable_type == 'Entourage' && messageable.try(:conversation?)
   end
 
-  # records translation in translations table
+  # Records the translation in the translations table.
+  #
+  # The row is ALWAYS saved, even when nothing is translated (no key, translations disabled, private conversation
+  # of users who read the same language) or when the service fails: the notification of a new chat message is
+  # triggered by the creation of its Translation row (PushNotificationTriggerObserver), so a message whose
+  # translation did not happen must still be notified, with its original text. What could be translated before a
+  # failure is kept (nothing empty is ever stored), and the error is raised after the save, so that the job is
+  # retried and finishes the translation without notifying a second time (the row exists, it is only updated).
   def translate!
-    return unless translatable?
-    return unless TranslationServices::GoogleClient.configured?
+    return unless translation_keys.any?
 
     translation = Translation.find_or_initialize_by(instance: self)
     translation.from_lang = from_lang
+    failure = nil
 
-    translation_keys.each do |translation_key|
-      translate_field!(translation, translation_key)
+    begin
+      translation_keys.each do |translation_key|
+        translate_field!(translation, translation_key)
+      end
+    rescue TranslationServices::GoogleClient::Error => e
+      failure = e
     end
 
-    translation.save
+    saved = translation.save
+    raise failure if failure
+
+    saved
+  end
+
+  # is the service to be called at all?
+  def translation_enabled?
+    !Translation.disable_on_write? && TranslationServices::GoogleClient.configured?
   end
 
   def translate_field! translation, translation_key
@@ -57,7 +66,7 @@ module Translatable
 
     unchanged = unchanged_source?(translation, translation_key, original_text)
 
-    targets = languages_to_translate
+    targets = translation_enabled? ? languages_to_translate : []
 
     Translation::LANGUAGES.each do |language|
       next unless language == from_lang.to_sym || targets.include?(language)
