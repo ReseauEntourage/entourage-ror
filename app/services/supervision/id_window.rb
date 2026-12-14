@@ -1,7 +1,7 @@
 module Supervision
   # Bounds a time window by primary key values.
   #
-  # Several supervised tables (rpush_notifications, sms_deliveries, users...) have no
+  # Several supervised tables (sms_deliveries, users...) have no
   # index on created_at, so "the last 24 hours" would read the whole table. Ids grow
   # with time, so the first id of the window is found by a binary search on the
   # primary key (about 25 index lookups, whatever the size of the table), and the
