@@ -2,7 +2,9 @@ class TranslationObserver < ActiveRecord::Observer
   observe :chat_message, :entourage, :neighborhood
 
   def after_commit record
-    return if Translation.disable_on_write?
+    # A chat message is always handed to the job, even when the translations are disabled: its notification is
+    # triggered by the creation of its Translation row, which the job saves in all cases.
+    return if Translation.disable_on_write? && !record.is_a?(ChatMessage)
 
     return if record.is_a?(Entourage) && record.conversation?
     return unless record.persisted?

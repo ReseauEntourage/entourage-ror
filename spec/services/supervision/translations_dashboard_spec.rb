@@ -106,35 +106,55 @@ describe Supervision::TranslationsDashboard do
     expect(result.state).to eq :ok
   end
 
+  describe 'private conversations' do
+    it 'are judged neither as missing nor as partial translations' do
+      french = create(:public_user, lang: 'fr')
+      conversation = create(:conversation, participants: [french, create(:public_user, lang: 'fr')])
+      message = create(:chat_message, messageable: conversation, user: french, content: 'Bonjour', created_at: 1.hour.ago)
+      # translated into one language only, as the code does for participants of different languages
+      Translation.create!(instance: message, from_lang: 'fr', fr: { 'content' => 'Bonjour' }, en: { 'content' => 'Hello' })
+
+      result = described_class.call
+
+      expect(result.messages.missing).to eq 0
+      expect(result.sample_size).to eq 0
+    end
+  end
+
   describe '.probe' do
-    let(:url) { 'https://translate.google.com/m?q=Bonjour&sl=fr&tl=en' }
+    let(:url) { TranslationServices::GoogleClient::ENDPOINT.to_s }
+
+    around do |example|
+      with_env('GOOGLE_TRANSLATE_API_KEY' => 'test-key') { example.run }
+    end
 
     it 'is ok when the service translates' do
-      stub_request(:get, url).to_return(body: '<div class="result-container">Hello</div>')
+      stub_request(:post, url).to_return(body: { data: { translations: [{ translatedText: 'Hello' }] } }.to_json)
 
       expect(described_class.probe).to have_attributes(state: :ok, translated: 'Hello')
     end
 
-    it 'detects a captcha' do
-      stub_request(:get, url).to_return(status: 429, body: '<html>Our systems have detected unusual traffic. captcha</html>')
+    it 'tells when the key is refused' do
+      stub_request(:post, url).to_return(status: 403, body: { error: { status: 'PERMISSION_DENIED', message: 'API key not valid' } }.to_json)
 
       probe = described_class.probe
 
       expect(probe.state).to eq :error
-      expect(probe.message).to include('captcha')
+      expect(probe.message).to include('403', 'PERMISSION_DENIED')
     end
 
-    it 'detects a page that no longer holds a translation' do
-      stub_request(:get, url).to_return(body: '<html><body>Autre chose</body></html>')
-
-      expect(described_class.probe.message).to include('format modifié')
+    it 'tells when the key is not set' do
+      with_env('GOOGLE_TRANSLATE_API_KEY' => nil) do
+        expect(described_class.probe).to have_attributes(state: :error)
+        expect(described_class.probe.message).to include('GOOGLE_TRANSLATE_API_KEY')
+      end
     end
 
     it 'tells when the service can not be reached' do
-      stub_request(:get, url).to_timeout
+      stub_request(:post, url).to_timeout
 
       expect(described_class.probe).to have_attributes(state: :error)
-      expect(described_class.probe.message).to include('injoignable')
+      expect(described_class.probe.message).to include('pas joignable')
     end
   end
 end

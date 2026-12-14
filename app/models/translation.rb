@@ -1,6 +1,7 @@
 class Translation < ApplicationRecord
   DEFAULT_LANG = :fr
-  LANGUAGES = [:fr, :en, :de, :es, :pl, :ro, :uk, :ar]
+  # :de and :uk are left out for now (temporarily): put them back to translate into them again
+  LANGUAGES = [:fr, :en, :es, :pl, :ro, :ar]
 
   belongs_to :instance, polymorphic: true
 
@@ -27,7 +28,9 @@ class Translation < ApplicationRecord
   def translate field:, lang:
     return unless field && lang
 
-    self[lang][field.to_s]
+    # a user language that is not a column (e.g. "pt") has no translation: the caller falls back on the original.
+    # It must not raise: a notification is built from this, and the error would stop it for every recipient.
+    self[lang].to_h[field.to_s]
   end
 
   def translate! field:, lang:, translation:
