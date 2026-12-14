@@ -9,7 +9,7 @@ page shows the cause. Controller: `Admin::SupervisionController`; services: this
 |---|---|---|---|
 | Synthèse | `Overview` | what is yellow or red on every other page (emails: their daily snapshot) | sum of the pages, kept 5 minutes in Redis |
 | SMS | `SmsDashboard` | `sms_deliveries` | id window, ~30 ms |
-| Push | `PushDashboard` | `rpush_notifications` | partial index for the queue + id window capped at 100k rows, ~90 ms on 1.5M rows |
+| Push | `PushDashboard` | `rpush_notifications` | partial index for the queue + index on `created_at` for the last 24 h (migration `AddCreatedAtIndexToRpushNotifications`, to build by hand on the production table), ~85 ms on 2M rows |
 | OpenAI | `OpenaiDashboard` | `openai_requests`, `openai_assistants` | id window |
 | Traductions | `TranslationsDashboard` | `translations`, recent `chat_messages`, Sidekiq queue, live probe (button) | 300 rows + 1000 ids |
 | Salesforce | `SalesforceDashboard` | `salesforce_sync_failures` (written by `SalesforceJob`) | tiny table |
@@ -20,7 +20,7 @@ page shows the cause. Controller: `Admin::SupervisionController`; services: this
 ## Rules every page follows
 
 - **Read only, bounded.** Everything runs in `Guard` (own `statement_timeout` of 8 s: the app default, 2 s, is too short for an analysis, but an analysis must not hold a connection long on the production database).
-- **No full scan of a big table.** `rpush_notifications`, `sms_deliveries`, `users`... have no index on `created_at`: `IdWindow` finds the first id of a time window by a binary search on the primary key (~25 lookups), then the analysis is restricted to `id BETWEEN first AND last`. Check a new query with `EXPLAIN (ANALYZE, BUFFERS)` before adding it.
+- **No full scan of a big table.** `sms_deliveries`, `users`... have no index on `created_at`: `IdWindow` finds the first id of a time window by a binary search on the primary key (~25 lookups), then the analysis is restricted to `id BETWEEN first AND last`. Check a new query with `EXPLAIN (ANALYZE, BUFFERS)` before adding it.
 - **No personal data.** Counts and causes only: no phone number, no email, no user id (except the record ids in the Salesforce failures list, which links to the back-office). Query texts from `pg_stat_activity` are masked (`?`).
 - **Failures are explained, not hidden.** A source that can not be read says so on its page, other checks keep working.
 

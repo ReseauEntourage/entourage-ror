@@ -1,6 +1,6 @@
 <div class="container"><div class="row"><div>
   <%= render 'admin/supervision/nav' %>
-  <%= sv_header 'Notifications push', @report, intro: "Source : table rpush_notifications, 24 dernières heures (au plus #{number_with_delimiter Supervision::PushDashboard::MAX_ROWS} notifications). « Délivrée » signifie acceptée par APNs ou FCM. Une notification en attente depuis plus de #{Supervision::PushDashboard::STUCK_AFTER.inspect} signale en général que Rpush (embarqué dans le worker Sidekiq) ne tourne plus." %>
+  <%= sv_header 'Notifications push', @report, intro: "Source : table rpush_notifications, 24 dernières heures. « Délivrée » signifie acceptée par APNs ou FCM. Une notification en attente depuis plus de #{Supervision::PushDashboard::STUCK_AFTER.inspect} signale en général que Rpush (embarqué dans le worker Sidekiq) ne tourne plus." %>
 
   <% if @error %>
     <div class="alert alert-danger"><%= @error %></div>
@@ -43,6 +43,6 @@
         <% end %>
       </table>
     <% end %>
-    <p class="text-muted"><%= sv_number @report.analysed_rows %> lignes parcourues (borne par identifiant) ; la file d'attente est lue par l'index partiel de la table.</p>
+    <p class="text-muted"><%= sv_number @report.analysed_rows %> lignes analysées (dernières 24 h, lues par l'index sur la date de création) ; la file d'attente est lue par l'index partiel de la table.</p>
   <% end %>
 </div></div></div>

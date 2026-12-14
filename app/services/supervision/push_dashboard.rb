@@ -7,13 +7,13 @@ module Supervision
   # first thing to look at is the queue: notifications waiting for a long time mean
   # that nothing delivers them.
   #
-  # rpush_notifications is big and its only index is partial (not delivered and not
-  # failed). The queue is read through that index (the WHERE clause below must keep
-  # the same two conditions), the rest by a window of ids (see IdWindow), WINDOW hours
-  # and MAX_ROWS rows at most.
+  # rpush_notifications is big. The queue is read through the partial index of the gem
+  # (not delivered and not failed: the WHERE clause below must keep the same two
+  # conditions), the rest through the index on created_at (migration
+  # AddCreatedAtIndexToRpushNotifications), over the last WINDOW hours. Without that
+  # index the analysis would read the whole table: do not deploy this without it.
   class PushDashboard
     WINDOW = 24.hours
-    MAX_ROWS = 100_000
     # a notification waiting for longer than this is stuck
     STUCK_AFTER = 15.minutes
     # the queue size is not counted beyond
@@ -49,9 +49,8 @@ module Supervision
 
     def call
       Guard.call do
-        window = IdWindow.since(Rpush::Notification, @now - WINDOW, max_rows: MAX_ROWS)
-        scope = window ? Rpush::Notification.where(id: window.range).where('created_at >= ?', @now - WINDOW) : Rpush::Notification.none
-        groups = window ? grouped(scope) : []
+        scope = Rpush::Notification.where('created_at >= ?', @now - WINDOW)
+        groups = grouped(scope)
         oldest = oldest_waiting_at
         stuck = oldest.present? && oldest < @now - STUCK_AFTER
 
@@ -67,7 +66,7 @@ module Supervision
           last_delivered_at: scope.where(delivered: true).maximum(:delivered_at),
           lines: lines,
           errors: errors,
-          analysed_rows: window&.size.to_i
+          analysed_rows: groups.sum(&:last)
         )
       end
     end
