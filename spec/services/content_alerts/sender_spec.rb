@@ -1,6 +1,8 @@
 require 'rails_helper'
 
 RSpec.describe ContentAlerts::Sender do
+  include ActiveSupport::Testing::TimeHelpers
+
   let(:now) { Time.zone.parse('2026-12-10 14:00 Europe/Paris') } # a Thursday, within the hours
   let(:user) { create(:public_user, last_sign_in_at: now - 1.day, travel_distance: 10) }
   let(:paris) { { latitude: 48.86, longitude: 2.3522 } }
@@ -174,6 +176,10 @@ RSpec.describe ContentAlerts::Sender do
   end
 
   describe 'an event' do
+    # Outing.future compares with the real clock: without it, the event (3 days after the fixed `now`) became a
+    # past event when the real date went past it, and the test failed from then on.
+    around { |example| travel_to(now) { example.run } }
+
     let!(:outing) { create(:outing, title: 'Atelier curriculum', metadata: { starts_at: now + 3.days }, **paris) }
 
     it 'sends an alert about an event to come' do
