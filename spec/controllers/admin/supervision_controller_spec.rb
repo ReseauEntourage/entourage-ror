@@ -132,15 +132,16 @@ describe Admin::SupervisionController do
 
     describe 'translations' do
       it 'tests the service on demand, then shows the answer' do
-        stub_request(:get, 'https://translate.google.com/m?q=Bonjour&sl=fr&tl=en').to_return(status: 429, body: 'captcha')
+        stub_request(:post, TranslationServices::GoogleClient::ENDPOINT.to_s)
+          .to_return(status: 429, body: { error: { status: 'RESOURCE_EXHAUSTED', message: 'Quota exceeded' } }.to_json)
 
-        post :translations_probe
+        with_env('GOOGLE_TRANSLATE_API_KEY' => 'test-key') { post :translations_probe }
 
         expect(response).to redirect_to(admin_supervision_translations_path)
 
         get :translations
 
-        expect(response.body).to include('captcha', 'alert-danger')
+        expect(response.body).to include('RESOURCE_EXHAUSTED', 'alert-danger')
       end
     end
 

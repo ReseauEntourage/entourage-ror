@@ -6,6 +6,7 @@ class TranslationObserver < ActiveRecord::Observer
 
     return if record.is_a?(Entourage) && record.conversation?
     return unless record.persisted?
+    return unless record.translatable?
     return unless relevant_change?(record)
 
     return action(:create, record) if commit_is?(record, [:create])

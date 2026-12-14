@@ -9,6 +9,10 @@ describe Translatable do
     let(:subject) { record.translate! }
     let(:translation) { Translation.find_or_initialize_by(instance: record) }
 
+    around do |example|
+      with_env('GOOGLE_TRANSLATE_API_KEY' => 'test-key') { example.run }
+    end
+
     before {
       [ChatMessage, Entourage, Neighborhood].each do |klass|
         klass.any_instance.stub(:translate_field!).and_call_original
@@ -75,16 +79,120 @@ describe Translatable do
   end
 
   describe 'text_translation' do
-    before {
-      User.any_instance.stub(:lang) { :fr }
-
-      stub_request(:get, 'https://translate.google.com/m?q=Foofr&sl=fr&tl=en').to_return(body: '<div class="result-container">Fooen</div>')
-    }
-
-    let(:subject) { record.text_translation('Foofr', :en) }
+    let(:url) { TranslationServices::GoogleClient::ENDPOINT.to_s }
     let(:record) { create(:neighborhood, name: 'Foo', description: 'Bar') }
 
-    it { expect(subject).to eq('Fooen') }
+    around do |example|
+      with_env('GOOGLE_TRANSLATE_API_KEY' => 'test-key') { example.run }
+    end
+
+    before { User.any_instance.stub(:lang) { :fr } }
+
+    it 'asks the service for plain text, from the language of the author' do
+      request = stub_request(:post, url)
+        .with(headers: { 'X-Goog-Api-Key' => 'test-key' }, body: { q: ['Foofr'], target: 'en', format: 'text', source: 'fr' }.to_json)
+        .to_return(body: { data: { translations: [{ translatedText: 'Fooen' }] } }.to_json)
+
+      expect(record.text_translation('Foofr', :en)).to eq('Fooen')
+      expect(request).to have_been_requested
+    end
+
+    it 'lets the service detect a language that is not one of the app' do
+      User.any_instance.stub(:lang) { :pt }
+      record = create(:neighborhood, name: 'Foo', description: 'Bar')
+      request = stub_request(:post, url)
+        .with { |req| !JSON.parse(req.body).key?('source') }
+        .to_return(body: { data: { translations: [{ translatedText: 'Fooen' }] } }.to_json)
+
+      expect(record.text_translation('Foopt', :en)).to eq('Fooen')
+      expect(request).to have_been_requested
+    end
+
+    it 'raises when the service fails, so that the job is retried and nothing is stored' do
+      stub_request(:post, url).to_return(status: 429, body: { error: { status: 'RESOURCE_EXHAUSTED', message: 'Quota' } }.to_json)
+
+      expect { record.text_translation('Foofr', :en) }.to raise_error(TranslationServices::GoogleClient::RequestFailed, /RESOURCE_EXHAUSTED/)
+    end
+  end
+
+  describe 'translatable?' do
+    it { expect(build(:neighborhood)).to be_translatable }
+    it { expect(build(:outing)).to be_translatable }
+    it { expect(build(:chat_message, messageable: create(:neighborhood))).to be_translatable }
+    it { expect(build(:chat_message, messageable: create(:outing))).to be_translatable }
+
+    it 'is false for a message of a private conversation' do
+      conversation = create(:conversation)
+
+      expect(build(:chat_message, messageable: conversation)).not_to be_translatable
+    end
+  end
+
+  describe 'private conversations' do
+    around do |example|
+      with_env('GOOGLE_TRANSLATE_API_KEY' => 'test-key') { example.run }
+    end
+
+    it 'never reach the service, nor the queue' do
+      conversation = create(:conversation)
+      message = create(:chat_message, messageable: conversation, content: 'Secret')
+
+      expect(TranslatorJob).not_to receive(:perform_async)
+      expect(TranslationServices::GoogleClient).not_to receive(:translate)
+
+      TranslationObserver.instance.after_commit(message)
+      message.translate!
+      expect(Translation.where(instance: message)).to be_empty
+    end
+  end
+
+  describe 'translate! with the service' do
+    let(:url) { TranslationServices::GoogleClient::ENDPOINT.to_s }
+    # created without key, so that creating it does not translate it: the examples call translate! themselves
+    let!(:record) { create(:neighborhood, name: 'Foo', description: 'Bar') }
+
+    def translate!
+      with_env('GOOGLE_TRANSLATE_API_KEY' => 'test-key') { record.translate! }
+    end
+
+    before do
+      [ChatMessage, Entourage, Neighborhood].each { |klass| klass.any_instance.stub(:translate_field!).and_call_original }
+    end
+
+    after do
+      [ChatMessage, Entourage, Neighborhood].each { |klass| klass.any_instance.stub(:translate_field!).and_return('foo') }
+    end
+
+    it 'stores nothing instead of empty translations when it fails' do
+      stub_request(:post, url).to_return(status: 500, body: '{}')
+
+      expect { translate! }.to raise_error(TranslationServices::GoogleClient::RequestFailed)
+      expect(Translation.where(instance: record)).to be_empty
+    end
+
+    it 'does nothing without key' do
+      expect(TranslationServices::GoogleClient).not_to receive(:translate)
+
+      with_env('GOOGLE_TRANSLATE_API_KEY' => nil) { record.translate! }
+    end
+
+    it 'does not send again a text that is already translated from the same source' do
+      request = stub_request(:post, url).to_return do |req|
+        body = JSON.parse(req.body)
+
+        { body: { data: { translations: [{ translatedText: "#{body['q'].first}+#{body['target']}" }] } }.to_json }
+      end
+
+      translate!
+      expect(request).to have_been_requested.times(7 * 2) # 7 target languages, 2 fields
+
+      record.update_columns(description: 'Baz')
+      translate!
+      expect(request).to have_been_requested.times(7 * 2 + 7) # only the description is sent again
+
+      expect(Translation.find_by(instance: record).en.name).to eq('Foo+en')
+      expect(Translation.find_by(instance: record).en.description).to eq('Baz+en')
+    end
   end
 
   describe 'html_translation' do

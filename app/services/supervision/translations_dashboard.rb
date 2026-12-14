@@ -2,10 +2,9 @@ module Supervision
   # Do the automatic translations (chat messages, actions, outings, neighborhoods) still
   # work? For the super admin supervision pages (Admin::SupervisionController#translations).
   #
-  # The translation service is a scraped web page (Translatable.fetch_translation), and
-  # any failure there is swallowed: the translation is stored as "" (or as bare html
-  # tags) and nothing else happens, so neither Sentry nor the Sidekiq retries ever see
-  # it. This page reads the result instead:
+  # The translation service is Google Cloud Translation (TranslationServices::GoogleClient), whose errors
+  # make the job fail and be retried. Translations stored as "" (or as bare html tags) are those of the
+  # time of the scraped web page, whose failures were swallowed. This page reads the result:
   #   - the SAMPLE most recent translations, language by language (same rule as the
   #     app: Translation.text_presence);
   #   - the recent chat messages that have no translation at all (job lost, queue
@@ -45,21 +44,21 @@ module Supervision
       new(now).call
     end
 
-    # A live test of the translation service. Not part of #call: it is an outgoing request.
+    # A live test of the translation service. Not part of #call: it is an outgoing request (7 characters billed).
     def self.probe
-      response = Translatable.fetch_translation(PROBE_TEXT, :fr, :en)
-      body = response.body.to_s
-      translated = Nokogiri::HTML(body, nil, 'UTF-8').css('.result-container').text.presence
-
-      if response.code == '200' && translated
-        Probe.new(state: :ok, message: 'Le service répond et traduit.', translated: translated)
-      elsif body.match?(/captcha|unusual traffic|trafic inhabituel|sorry/i) || response.code == '429'
-        Probe.new(state: :error, message: "Le service demande une vérification (captcha) ou limite les requêtes : HTTP #{response.code}.")
-      elsif response.code == '200'
-        Probe.new(state: :error, message: 'Le service répond mais la page ne contient plus de traduction (format modifié ?).')
-      else
-        Probe.new(state: :error, message: "Le service refuse la requête : HTTP #{response.code}.")
+      unless TranslationServices::GoogleClient.configured?
+        return Probe.new(state: :error, message: 'La clé GOOGLE_TRANSLATE_API_KEY n’est pas renseignée.')
       end
+
+      translated = TranslationServices::GoogleClient.translate(PROBE_TEXT, source: :fr, target: :en).presence
+
+      if translated
+        Probe.new(state: :ok, message: 'Le service répond et traduit.', translated: translated)
+      else
+        Probe.new(state: :error, message: 'Le service répond mais ne renvoie aucune traduction.')
+      end
+    rescue TranslationServices::GoogleClient::Error => e
+      Probe.new(state: :error, message: "Le service refuse ou n’est pas joignable : #{e.message}.")
     rescue StandardError => e
       Probe.new(state: :error, message: "Le service est injoignable : #{e.class}.")
     end
