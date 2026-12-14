@@ -81,16 +81,34 @@ module Translatable
   end
 
   # translate html into lang
+  #
+  # Only the text is translated, node by node; the tags and their attributes are left as they are. The messages
+  # contain links and mentions of users (<a href=".../app/users/<id>">@Jean D.</a>): what is not to be translated
+  # is not sent (see #translatable_text?), and the spaces around each text are kept, otherwise
+  # "Bonjour <a>@Jean</a>, merci" would become "Hello<a>@Jean</a>, thanks".
   def html_translation content, lang
     doc = Nokogiri::HTML.fragment(content)
 
     doc.traverse do |node|
-      if node.text? && !node.content.strip.empty?
-        node.content = text_translation(node.content.strip, lang)
-      end
+      next unless node.text? && translatable_text?(node)
+
+      text = node.content
+      node.content = [text[/\A\s*/], text_translation(text.strip, lang), text[/\s*\z/]].join
     end
 
     doc.to_html
+  end
+
+  # Not translated: blanks, the name of a mentioned user (a translation would change or transliterate a name), and
+  # a text that is only a url (a link whose label is its address).
+  def translatable_text? node
+    text = node.content.strip
+
+    return false if text.empty?
+    return false if node.ancestors('a').any? { |anchor| anchor['href'].to_s.include?('app/users') }
+    return false if text.match?(%r{\A(https?://|www\.)\S+\z})
+
+    true
   end
 
   # The service is paid by the character: what is already translated, from the same text, is not sent again

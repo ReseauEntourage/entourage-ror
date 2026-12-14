@@ -363,4 +363,75 @@ describe Translatable do
       it { expect(normalize_html(subject)).to eq(normalize_html(expected_html)) }
     end
   end
+
+  # the messages of the app contain links and mentions of users: <a href="https://.../app/users/<id>">@Jean D.</a>
+  describe 'html_translation of a message with links and mentions' do
+    let(:author) { create(:public_user, lang: 'fr') }
+    let(:message) { create(:chat_message, messageable: create(:neighborhood), user: author, content: 'Salut') }
+    let(:mention) { '<a href="https://www.entourage.social/app/users/abc123">@Jean D.</a>' }
+    let(:sent) { [] }
+
+    before do
+      allow(TranslationServices::GoogleClient).to receive(:translate) do |text, **|
+        sent << text
+        "EN(#{text})"
+      end
+    end
+
+    def translate html
+      message.html_translation(html, :en)
+    end
+
+    it 'keeps the space between a text and a mention' do
+      expect(translate("Bonjour #{mention}, merci !")).to eq "EN(Bonjour) #{mention}EN(, merci !)"
+    end
+
+    it 'does not send the name of a mentioned user to the service' do
+      translate("#{mention} merci pour ton aide")
+
+      expect(sent).to eq ['merci pour ton aide']
+    end
+
+    it 'does not send a message made only of mentions, and gives it back unchanged' do
+      expect(translate(mention)).to eq mention
+      expect(sent).to be_empty
+    end
+
+    it 'translates the label of an ordinary link but keeps its href as it is' do
+      html = translate('Voir <a href="https://example.com/x?a=1&amp;b=2">ce lien</a>.<br>À bientôt')
+
+      expect(html).to eq 'EN(Voir) <a href="https://example.com/x?a=1&amp;b=2">EN(ce lien)</a>EN(.)<br>EN(À bientôt)'
+    end
+
+    it 'does not send a url used as the label of its own link' do
+      html = '<a href="https://example.com">https://example.com</a> super site'
+
+      expect(translate(html)).to eq '<a href="https://example.com">https://example.com</a> EN(super site)'
+    end
+
+    it 'sends plain text: the entities are decoded, they are not translated as such' do
+      translate('L&#39;équipe &amp; moi &lt;3')
+
+      expect(sent).to eq ["L'équipe & moi <3"]
+    end
+
+    it 'escapes what comes back from the service, so that it cannot inject markup' do
+      allow(TranslationServices::GoogleClient).to receive(:translate).and_return('<script>alert(1)</script>')
+
+      expect(translate("Bonjour #{mention}")).not_to include('<script>')
+    end
+
+    it 'is what translate! stores for the message, mention included' do
+      ChatMessage.any_instance.stub(:translate_field!).and_call_original
+      message.update_columns(content: "Bonjour #{mention} !")
+      with_env('GOOGLE_TRANSLATE_API_KEY' => 'test-key') { message.translate! }
+
+      stored = message.reload.translation.en['content']
+
+      expect(stored).to include(mention)
+      expect(stored).to start_with('EN(Bonjour) ')
+    ensure
+      ChatMessage.any_instance.stub(:translate_field!).and_return('foo')
+    end
+  end
 end
