@@ -11,8 +11,10 @@ module TranslationServices
   #   - once per target language: the 8 languages of Translation::LANGUAGES, minus the language of the author
   #     when it is one of them (an author whose language is not supported, e.g. "pt", is translated into all 8).
   #
-  # Chat messages are split by where they are written, so that the private conversations (which we no longer
-  # want to translate) can be left out: "Entourage/conversation" is the private conversations between users.
+  # Chat messages are split by where they are written. The private conversations ("Entourage/conversation")
+  # are translated only into the languages of the other participants, when they differ from the one of the
+  # author: they are estimated apart (see #private_conversations), as well as the broadcasts (the same text
+  # sent to thousands of conversations) translated once per language.
   class CostEstimate
     PRICE_PER_MILLION = 20.0 # USD, Cloud Translation Basic (v2), https://cloud.google.com/translate/pricing
     FREE_CHARACTERS_PER_MONTH = 500_000
@@ -23,7 +25,9 @@ module TranslationServices
     EDIT_DELAY = '5 minutes'.freeze
 
     Line = Struct.new(:source, :kind, :records, :characters, :billed, keyword_init: true)
-    Month = Struct.new(:month, :lines, keyword_init: true)
+    # lines: what is translated today; private_lines: the private conversations of participants of different
+    # languages, per type of message; broadcasts: those texts, each translated once per language
+    Month = Struct.new(:month, :lines, :private_lines, :broadcasts, keyword_init: true)
 
     def self.call(months: 3, now: Time.zone.now)
       new(months: months, now: now).call
@@ -43,7 +47,12 @@ module TranslationServices
         connection.execute('SET TRANSACTION READ ONLY')
         connection.execute("SET LOCAL statement_timeout = '#{STATEMENT_TIMEOUT}'")
 
-        months = month_starts.map { |start| Month.new(month: start.to_date, lines: lines(start, start + 1.month)) }
+        months = month_starts.map do |start|
+          range = [start, start + 1.month]
+          private_lines, broadcasts = private_conversations(*range)
+
+          Month.new(month: start.to_date, lines: lines(*range), private_lines: private_lines, broadcasts: broadcasts)
+        end
         result = {
           months: months,
           edits: edits(month_starts.first, month_starts.last + 1.month),
@@ -137,6 +146,55 @@ module TranslationServices
       SQL
     end
 
+    # The private conversations whose participants read different languages, as Translatable translates them:
+    # into the languages of the other participants that differ from the one of the author.
+    # A pair of different languages needs a participant whose language is not French (the default): the
+    # query starts from those, so it does not walk through all the conversations.
+    # @return [Array] the lines (one per type of message), and the line of the broadcast texts counted once
+    #   per language
+    def private_conversations from, to
+      diff = <<~SQL
+        WITH mixed AS (
+          SELECT DISTINCT jr.joinable_id AS id
+          FROM join_requests jr JOIN users x ON x.id = jr.user_id
+          WHERE jr.joinable_type = 'Entourage' AND jr.status = 'accepted' AND COALESCE(NULLIF(x.lang, ''), 'fr') <> 'fr'
+        ), diff AS (
+          SELECT cm.message_type AS kind, cm.content AS content, t.langs AS langs,
+                 #{text_sql('cm.content')} AS characters
+          FROM chat_messages cm
+          JOIN mixed ON mixed.id = cm.messageable_id
+          JOIN entourages e ON e.id = cm.messageable_id AND e.group_type = 'conversation'
+          JOIN users u ON u.id = cm.user_id
+          CROSS JOIN LATERAL (
+            SELECT array_agg(DISTINCT q.lang) AS langs
+            FROM (
+              SELECT COALESCE(NULLIF(p.lang, ''), 'fr') AS lang
+              FROM join_requests jr JOIN users p ON p.id = jr.user_id
+              WHERE jr.joinable_type = 'Entourage' AND jr.joinable_id = e.id AND jr.status = 'accepted' AND p.id <> cm.user_id
+            ) q
+            WHERE q.lang IN (#{supported}) AND q.lang <> COALESCE(NULLIF(u.lang, ''), 'fr')
+          ) t
+          WHERE cm.messageable_type = 'Entourage'
+            AND cm.created_at >= #{connection.quote(from)} AND cm.created_at < #{connection.quote(to)}
+            AND cm.content <> '' AND cm.status <> 'deleted' AND t.langs IS NOT NULL
+        )
+      SQL
+
+      lines = connection.select_all(diff + <<~SQL).to_a.map do |row|
+        SELECT kind, COUNT(*) AS records, SUM(characters) AS characters, SUM(characters * cardinality(langs)) AS billed
+        FROM diff GROUP BY kind
+      SQL
+        Line.new(source: PRIVATE_SOURCE, kind: row['kind'], records: row['records'].to_i, characters: row['characters'].to_i, billed: row['billed'].to_i)
+      end
+
+      broadcasts = connection.select_all(diff + <<~SQL).first
+        SELECT COUNT(*) AS records, COALESCE(SUM(characters), 0) AS characters, COALESCE(SUM(characters), 0) AS billed
+        FROM (SELECT DISTINCT content, characters, unnest(langs) AS lang FROM diff WHERE kind = 'broadcast') distinct_texts
+      SQL
+
+      [lines, Line.new(source: PRIVATE_SOURCE, kind: 'broadcast', records: broadcasts['records'].to_i, characters: broadcasts['characters'].to_i, billed: broadcasts['billed'].to_i)]
+    end
+
     # one Line per (source, kind): the rows grouped by number of targets are summed, billed = characters x targets
     def select_lines sql
       connection.select_all(sql).to_a.group_by { |row| [row['source'], row['kind']] }.map do |(source, kind), rows|
@@ -177,17 +235,30 @@ module TranslationServices
     # What we would send, according to what we agree to translate. The average over the months, because the
     # free tier is monthly.
     def scenarios months
+      groups = ->(line) { line.source != PRIVATE_SOURCE }
+      user_texts = ->(line) { !%w[auto status_update broadcast].include?(line.kind) }
+
       definitions = {
-        'tout ce qui est traduit aujourd’hui' => ->(line) { true },
-        'sans les conversations privées' => ->(line) { line.source != PRIVATE_SOURCE },
-        'sans conversations privées ni Smalltalk' => ->(line) { ![PRIVATE_SOURCE, SMALLTALK_SOURCE].include?(line.source) },
-        'idem, messages saisis par des utilisateurs seulement (sans auto / status_update / broadcast)' => ->(line) {
-          ![PRIVATE_SOURCE, SMALLTALK_SOURCE].include?(line.source) && !%w[auto status_update broadcast].include?(line.kind)
+        'tout ce qui est traduit aujourd’hui (conversations privées vers toutes les langues)' => ->(month) { month.lines.sum(&:billed) },
+        'sans les conversations privées' => ->(month) { month.lines.select(&groups).sum(&:billed) },
+        'conversations privées vers la langue des autres participants si elle diffère, un message = un envoi' => ->(month) {
+          month.lines.select(&groups).sum(&:billed) + month.private_lines.sum(&:billed)
+        },
+        'idem, mais chaque diffusion (broadcast) traduite une fois par langue : CE QUE FAIT LE CODE' => ->(month) {
+          month.lines.select(&groups).sum(&:billed) + month.private_lines.reject { |line| line.kind == 'broadcast' }.sum(&:billed) + month.broadcasts.billed
+        },
+        'idem, sans les Smalltalk' => ->(month) {
+          month.lines.select(&groups).reject { |line| line.source == SMALLTALK_SOURCE }.sum(&:billed) +
+            month.private_lines.reject { |line| line.kind == 'broadcast' }.sum(&:billed) + month.broadcasts.billed
+        },
+        'idem, sans messages automatiques (auto / status_update / broadcast) des groupes' => ->(month) {
+          month.lines.select(&groups).select(&user_texts).sum(&:billed) +
+            month.private_lines.reject { |line| line.kind == 'broadcast' }.sum(&:billed) + month.broadcasts.billed
         }
       }
 
-      definitions.to_h do |name, filter|
-        billed = months.map { |month| month.lines.select(&filter).sum(&:billed) }
+      definitions.to_h do |name, billed_in|
+        billed = months.map(&billed_in)
 
         [name, {
           monthly_billed: billed,

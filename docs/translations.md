@@ -8,8 +8,12 @@ par l'API officielle **Cloud Translation, édition Basic (v2)**, appelée par `T
 
 - `chat_message.content` des groupes (action, événement, groupe de voisins, Smalltalk) ;
 - `entourage.title` / `description` (hors conversations) ; `neighborhood.name` / `description`.
-- **Jamais** les messages des conversations privées entre utilisateurs (`Translatable#translatable?` : ni mis en file par
-  `TranslationObserver`, ni envoyés par `translate!`). Les traductions déjà stockées pour ces messages ne sont pas supprimées par le code.
+- Les messages des **conversations privées** entre utilisateurs ne sont traduits **que si les participants lisent des langues différentes**, et
+  seulement vers la langue des autres participants acceptés qui diffère de celle de l'auteur (`Translatable#languages_to_translate`). Une
+  conversation entre deux francophones n'est ni mise en file par `TranslationObserver`, ni envoyée à l'API. Une langue que l'app ne traduit pas
+  (ex. `pt`) est lue dans l'original. Si un participant change de langue, seuls les nouveaux messages suivent.
+- Les **diffusions** (`broadcast`, le même texte envoyé à des milliers de conversations) sont mémorisées dans Redis 30 jours
+  (`TranslationServices::Memo`, clé = empreinte du texte) : un texte n'est facturé qu'une fois par langue.
 
 ## Configuration
 
@@ -36,4 +40,8 @@ La page de supervision « Traductions » teste le service à la demande (7 carac
 `rake translations:cost_estimate MONTHS=3` : **lecture seule** (transaction `READ ONLY`, délai de 120 s), **agrégats seulement** (aucun identifiant,
 aucun contenu). Il compte les caractères réellement envoyés (texte seul, balises HTML retirées) × le nombre de langues cibles (7, ou 8 si la langue
 de l'auteur n'est pas supportée), par mois, par source et par type de message, puis chiffre quatre scénarios au tarif Basic (20 USD par million de
-caractères, 500 000 gratuits par mois).
+caractères, 500 000 gratuits par mois). Les conversations privées sont chiffrées comme le code les traduit : vers la langue des autres participants
+quand elle diffère, diffusions comptées une fois par langue.
+
+La supervision ne juge pas les conversations privées (ni « manquantes », ni « partielles ») : elles n'ont le plus souvent aucune traduction, ou
+une seule langue.

@@ -11,13 +11,28 @@ module Translatable
     has_one :translation, as: :instance
   end
 
-  # The private conversations between users are not translated: their content is not sent to a third party.
-  # A message of a group (action, outing, neighborhood, smalltalk) is.
+  # Nothing to translate, or nobody to translate it for: the private conversations between users are only
+  # translated when the other participants read another language (see #languages_to_translate), so that
+  # most of them never reach the service.
   def translatable?
     return false unless translation_keys.any?
-    return true unless is_a?(ChatMessage)
+    return true unless private_conversation_message?
 
-    !(messageable_type == 'Entourage' && messageable.try(:conversation?))
+    languages_to_translate.any?
+  end
+
+  # the languages a text is translated into, the language of its author excepted (it is stored as is)
+  # - a group content (action, outing, neighborhood, message of a group): all the languages of the app;
+  # - a message of a private conversation: the languages of the other participants, when they differ
+  #   from the one of the author.
+  def languages_to_translate
+    languages = private_conversation_message? ? participants_languages : Translation::LANGUAGES
+
+    languages.reject { |language| language == from_lang.to_sym }
+  end
+
+  def private_conversation_message?
+    is_a?(ChatMessage) && messageable_type == 'Entourage' && messageable.try(:conversation?)
   end
 
   # records translation in translations table
@@ -42,7 +57,10 @@ module Translatable
 
     unchanged = unchanged_source?(translation, translation_key, original_text)
 
+    targets = languages_to_translate
+
     Translation::LANGUAGES.each do |language|
+      next unless language == from_lang.to_sym || targets.include?(language)
       next if unchanged && language != from_lang.to_sym && translated?(translation, translation_key, language)
 
       translation.translate!(
@@ -86,7 +104,21 @@ module Translatable
     # the language of an author may not be one of the app: the service detects it
     source = Translation::LANGUAGES.include?(from_lang.to_sym) ? from_lang : nil
 
-    TranslationServices::GoogleClient.translate(text, source: source, target: lang)
+    return TranslationServices::GoogleClient.translate(text, source: source, target: lang) unless is_a?(ChatMessage) && broadcast?
+
+    # the same text is sent to thousands of conversations: it is translated once per language
+    TranslationServices::Memo.fetch(text, source: source, target: lang) do
+      TranslationServices::GoogleClient.translate(text, source: source, target: lang)
+    end
+  end
+
+  # the languages of the other participants of a private conversation, those of the app only: a language
+  # that the app does not translate (e.g. "pt") is read in the original
+  def participants_languages
+    ids = messageable.join_requests.accepted.where.not(user_id: user_id).pluck(:user_id)
+
+    User.where(id: ids).pluck(:lang).map { |lang| lang.presence || Translation::DEFAULT_LANG.to_s }
+      .uniq.map(&:to_sym).select { |lang| Translation::LANGUAGES.include?(lang) }
   end
 
   def field_to_lang field, lang

@@ -120,29 +120,114 @@ describe Translatable do
     it { expect(build(:outing)).to be_translatable }
     it { expect(build(:chat_message, messageable: create(:neighborhood))).to be_translatable }
     it { expect(build(:chat_message, messageable: create(:outing))).to be_translatable }
-
-    it 'is false for a message of a private conversation' do
-      conversation = create(:conversation)
-
-      expect(build(:chat_message, messageable: conversation)).not_to be_translatable
-    end
   end
 
   describe 'private conversations' do
+    let(:french) { create(:public_user, lang: 'fr') }
+    let(:other_french) { create(:public_user, lang: 'fr') }
+    let(:english) { create(:public_user, lang: 'en') }
+    let(:ukrainian) { create(:public_user, lang: 'uk') }
+    let(:portuguese) { create(:public_user, lang: 'pt') }
+
+    def message_in conversation, author
+      build(:chat_message, messageable: conversation, user: author, content: 'Bonjour')
+    end
+
+    context 'between users who read the same language' do
+      let(:conversation) { create(:conversation, participants: [french, other_french]) }
+
+      it 'are not translated: neither enqueued nor sent' do
+        message = create(:chat_message, messageable: conversation, user: french, content: 'Bonjour')
+
+        expect(message).not_to be_translatable
+        expect(TranslatorJob).not_to receive(:perform_async)
+        expect(TranslationServices::GoogleClient).not_to receive(:translate)
+
+        TranslationObserver.instance.after_commit(message)
+        with_env('GOOGLE_TRANSLATE_API_KEY' => 'test-key') { message.translate! }
+        expect(Translation.where(instance: message)).to be_empty
+      end
+    end
+
+    context 'between users who read different languages' do
+      let(:conversation) { create(:conversation, participants: [french, english]) }
+
+      it 'are translated into the language of the other participant only' do
+        message = message_in(conversation, french)
+
+        expect(message).to be_translatable
+        expect(message.languages_to_translate).to eq [:en]
+        expect(message_in(conversation, english).languages_to_translate).to eq [:fr]
+      end
+
+      it 'are enqueued' do
+        expect(TranslatorJob).to receive(:perform_async).with('ChatMessage', anything).at_least(:once)
+
+        create(:chat_message, messageable: conversation, user: french, content: 'Bonjour')
+      end
+
+      it 'send the text once, for that language, and store the others empty' do
+        message = create(:chat_message, messageable: conversation, user: french, content: 'Bonjour')
+        request = stub_request(:post, TranslationServices::GoogleClient::ENDPOINT.to_s)
+          .with(body: { q: ['Bonjour'], target: 'en', format: 'text', source: 'fr' }.to_json)
+          .to_return(body: { data: { translations: [{ translatedText: 'Hello' }] } }.to_json)
+        ChatMessage.any_instance.stub(:translate_field!).and_call_original
+
+        with_env('GOOGLE_TRANSLATE_API_KEY' => 'test-key') { message.translate! }
+
+        stored = Translation.find_by(instance: message)
+        expect(request).to have_been_requested.once
+        expect(stored.fr.content).to eq 'Bonjour'
+        expect(stored.en.content).to eq 'Hello'
+        expect(stored.de.content).to be_nil
+        ChatMessage.any_instance.stub(:translate_field!).and_return('foo')
+      end
+    end
+
+    context 'when the other participant reads a language the app does not translate' do
+      let(:conversation) { create(:conversation, participants: [french, portuguese]) }
+
+      it { expect(message_in(conversation, french)).not_to be_translatable }
+    end
+
+    it 'do not translate into the language of the author' do
+      conversation = create(:conversation, participants: [english, ukrainian])
+
+      expect(message_in(conversation, english).languages_to_translate).to eq [:uk]
+    end
+
+    it 'count only the accepted participants' do
+      conversation = create(:conversation, participants: [french, other_french])
+      create(:join_request, joinable: conversation, user: english, status: :pending)
+
+      expect(message_in(conversation, french)).not_to be_translatable
+    end
+  end
+
+  describe 'broadcasts' do
+    let(:conversation) { create(:conversation, participants: [create(:public_user, lang: 'fr'), create(:public_user, lang: 'en')]) }
+    let(:url) { TranslationServices::GoogleClient::ENDPOINT.to_s }
+
     around do |example|
       with_env('GOOGLE_TRANSLATE_API_KEY' => 'test-key') { example.run }
     end
 
-    it 'never reach the service, nor the queue' do
-      conversation = create(:conversation)
-      message = create(:chat_message, messageable: conversation, content: 'Secret')
+    it 'are translated once for all the recipients of the same text' do
+      request = stub_request(:post, url).to_return(body: { data: { translations: [{ translatedText: 'Hello' }] } }.to_json)
+      first = build(:chat_message, messageable: conversation, user: conversation.members.first, content: 'Bonjour', message_type: 'broadcast')
+      second = build(:chat_message, messageable: conversation, user: conversation.members.first, content: 'Bonjour', message_type: 'broadcast')
 
-      expect(TranslatorJob).not_to receive(:perform_async)
-      expect(TranslationServices::GoogleClient).not_to receive(:translate)
+      expect(first.text_translation('Bonjour', :en)).to eq 'Hello'
+      expect(second.text_translation('Bonjour', :en)).to eq 'Hello'
+      expect(request).to have_been_requested.once
+    end
 
-      TranslationObserver.instance.after_commit(message)
-      message.translate!
-      expect(Translation.where(instance: message)).to be_empty
+    it 'do not memorize the other messages' do
+      request = stub_request(:post, url).to_return(body: { data: { translations: [{ translatedText: 'Hello' }] } }.to_json)
+      message = build(:chat_message, messageable: create(:neighborhood), content: 'Bonjour')
+
+      2.times { message.text_translation('Bonjour', :en) }
+      expect(request).to have_been_requested.twice
     end
   end
 

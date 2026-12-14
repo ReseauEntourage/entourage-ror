@@ -8,7 +8,7 @@ module Supervision
   #   - the SAMPLE most recent translations, language by language (same rule as the
   #     app: Translation.text_presence);
   #   - the recent chat messages that have no translation at all (job lost, queue
-  #     stuck, translations disabled);
+  #     stuck, translations disabled), those of the private conversations excepted;
   #   - the queue of TranslatorJob;
   #   - a live test of the service, on demand (probe).
   #
@@ -24,6 +24,18 @@ module Supervision
     QUEUE = 'translation'.freeze
     QUEUE_LATENCY_LIMIT = 30.minutes
     PROBE_TEXT = 'Bonjour'.freeze
+    # A message of a private conversation is only translated when the participants read different languages:
+    # most have no translation, or one into some languages only. They are judged neither as missing nor as
+    # partial.
+    PRIVATE_CONVERSATION_MESSAGE = <<~SQL.squish.freeze
+      messageable_type = 'Entourage' AND messageable_id IN (SELECT id FROM entourages WHERE group_type = 'conversation')
+    SQL
+    PRIVATE_CONVERSATION_TRANSLATION = <<~SQL.squish.freeze
+      instance_type = 'ChatMessage' AND EXISTS (
+        SELECT 1 FROM chat_messages cm JOIN entourages e ON e.id = cm.messageable_id
+        WHERE cm.id = translations.instance_id AND cm.messageable_type = 'Entourage' AND e.group_type = 'conversation'
+      )
+    SQL
 
     Language = Struct.new(:lang, :expected, :translated, keyword_init: true) do
       def rate
@@ -69,7 +81,7 @@ module Supervision
 
     def call
       Guard.call do
-        rows = Translation.order(id: :desc).limit(SAMPLE).to_a.map { |translation| analyse(translation) }
+        rows = Translation.where.not(PRIVATE_CONVERSATION_TRANSLATION).order(id: :desc).limit(SAMPLE).to_a.map { |translation| analyse(translation) }
         missing = missing_messages
         queue = queue_status
 
@@ -135,6 +147,7 @@ module Supervision
       ids = ChatMessage.unscoped
         .where(created_at: (@now - 24.hours)..(@now - GRACE))
         .where.not(content: [nil, ''])
+        .where.not(PRIVATE_CONVERSATION_MESSAGE)
         .order(id: :desc).limit(MESSAGES_SAMPLE).pluck(:id)
       translated = Translation.where(instance_type: 'ChatMessage', instance_id: ids).pluck(:instance_id)
 

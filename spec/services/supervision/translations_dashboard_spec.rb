@@ -106,6 +106,21 @@ describe Supervision::TranslationsDashboard do
     expect(result.state).to eq :ok
   end
 
+  describe 'private conversations' do
+    it 'are judged neither as missing nor as partial translations' do
+      french = create(:public_user, lang: 'fr')
+      conversation = create(:conversation, participants: [french, create(:public_user, lang: 'fr')])
+      message = create(:chat_message, messageable: conversation, user: french, content: 'Bonjour', created_at: 1.hour.ago)
+      # translated into one language only, as the code does for participants of different languages
+      Translation.create!(instance: message, from_lang: 'fr', fr: { 'content' => 'Bonjour' }, en: { 'content' => 'Hello' })
+
+      result = described_class.call
+
+      expect(result.messages.missing).to eq 0
+      expect(result.sample_size).to eq 0
+    end
+  end
+
   describe '.probe' do
     let(:url) { TranslationServices::GoogleClient::ENDPOINT.to_s }
 
