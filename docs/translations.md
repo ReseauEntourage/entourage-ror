@@ -1,6 +1,7 @@
 # Traductions automatiques (Google Cloud Translation)
 
-Les textes des actions, événements, groupes de voisins et messages de groupe sont traduits dans les 8 langues de `Translation::LANGUAGES`
+Les textes des actions, événements, groupes de voisins et messages de groupe sont traduits dans les langues de `Translation::LANGUAGES`
+(l'allemand et l'ukrainien en ont été retirés temporairement : les y remettre pour les traduire de nouveau)
 par l'API officielle **Cloud Translation, édition Basic (v2)**, appelée par `TranslationServices::GoogleClient`. Elle remplace le scraping de
 `translate.google.com`, bloqué par un captcha.
 
@@ -38,7 +39,7 @@ La page de supervision « Traductions » teste le service à la demande (7 carac
 ## Estimer le coût
 
 `rake translations:cost_estimate MONTHS=3` : **lecture seule** (transaction `READ ONLY`, délai de 120 s), **agrégats seulement** (aucun identifiant,
-aucun contenu). Il compte les caractères réellement envoyés (texte seul, balises HTML retirées) × le nombre de langues cibles (7, ou 8 si la langue
+aucun contenu). Il compte les caractères réellement envoyés (texte seul, balises HTML retirées) × le nombre de langues cibles (5, ou 6 si la langue
 de l'auteur n'est pas supportée), par mois, par source et par type de message, puis chiffre quatre scénarios au tarif Basic (20 USD par million de
 caractères, 500 000 gratuits par mois). Les conversations privées sont chiffrées comme le code les traduit : vers la langue des autres participants
 quand elle diffère, diffusions comptées une fois par langue.

@@ -179,7 +179,7 @@ describe Translatable do
         expect(request).to have_been_requested.once
         expect(stored.fr.content).to eq 'Bonjour'
         expect(stored.en.content).to eq 'Hello'
-        expect(stored.de.content).to be_nil
+        expect(stored.pl.content).to be_nil
         ChatMessage.any_instance.stub(:translate_field!).and_return('foo')
       end
     end
@@ -191,9 +191,16 @@ describe Translatable do
     end
 
     it 'do not translate into the language of the author' do
-      conversation = create(:conversation, participants: [english, ukrainian])
+      spanish = create(:public_user, lang: 'es')
+      conversation = create(:conversation, participants: [english, spanish])
 
-      expect(message_in(conversation, english).languages_to_translate).to eq [:uk]
+      expect(message_in(conversation, english).languages_to_translate).to eq [:es]
+    end
+
+    it 'are not translated for a participant who reads Ukrainian, which is not translated for now' do
+      conversation = create(:conversation, participants: [french, ukrainian])
+
+      expect(message_in(conversation, french)).not_to be_translatable
     end
 
     it 'count only the accepted participants' do
@@ -201,6 +208,13 @@ describe Translatable do
       create(:join_request, joinable: conversation, user: english, status: :pending)
 
       expect(message_in(conversation, french)).not_to be_translatable
+    end
+  end
+
+  describe 'languages' do
+    it 'leave out German and Ukrainian for now' do
+      expect(Translation::LANGUAGES).to eq [:fr, :en, :es, :pl, :ro, :ar]
+      expect(create(:neighborhood, name: 'Foo', description: 'Bar').languages_to_translate).to eq [:en, :es, :pl, :ro, :ar]
     end
   end
 
@@ -269,11 +283,11 @@ describe Translatable do
       end
 
       translate!
-      expect(request).to have_been_requested.times(7 * 2) # 7 target languages, 2 fields
+      expect(request).to have_been_requested.times(5 * 2) # 5 target languages (the 6 of the app minus the author's), 2 fields
 
       record.update_columns(description: 'Baz')
       translate!
-      expect(request).to have_been_requested.times(7 * 2 + 7) # only the description is sent again
+      expect(request).to have_been_requested.times(5 * 2 + 5) # only the description is sent again
 
       expect(Translation.find_by(instance: record).en.name).to eq('Foo+en')
       expect(Translation.find_by(instance: record).en.description).to eq('Baz+en')

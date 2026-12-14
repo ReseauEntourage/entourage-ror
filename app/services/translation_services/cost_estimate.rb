@@ -8,8 +8,9 @@ module TranslationServices
   # The unit billed by the API is the character sent, so what is counted is what Translatable would send:
   #   - the text of the translatable fields (chat message: content; action/outing: title + description;
   #     neighborhood: name + description), the html tags of the descriptions removed;
-  #   - once per target language: the 8 languages of Translation::LANGUAGES, minus the language of the author
-  #     when it is one of them (an author whose language is not supported, e.g. "pt", is translated into all 8).
+  #   - once per target language: the languages of Translation::LANGUAGES (6 today), minus the language of the
+  #     author when it is one of them (an author whose language is not one of them, e.g. "pt", is translated
+  #     into all of them).
   #
   # Chat messages are split by where they are written. The private conversations ("Entourage/conversation")
   # are translated only into the languages of the other participants, when they differ from the one of the
