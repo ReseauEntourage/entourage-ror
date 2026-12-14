@@ -30,4 +30,24 @@ namespace :translations do
       puts format('  %-110s %14s car./mois  %8.2f USD/mois', name, number.(scenario[:average_monthly_billed]), scenario[:average_monthly_cost])
     end
   end
+
+  desc 'Estimate the cost of translating the history that has no translation: READ ONLY, aggregates only. MONTHS=12 (the current month included)'
+  task backfill_estimate: :environment do
+    result = TranslationServices::BackfillEstimate.call(months: ENV.fetch('MONTHS', 12).to_i)
+    number = ->(value) { value.to_i.to_s.reverse.scan(/\d{1,3}/).join(' ').reverse }
+
+    puts 'Une traduction manque quand la ligne n’existe pas ou que le champ est vide dans une langue cible (règles actuelles).'
+    result[:months].each do |month|
+      puts format('== %s : %s textes, %s incomplets (%s %%), %s car. à envoyer', month.month.strftime('%Y-%m'), number.(month.records), number.(month.incomplete),
+                  month.records.zero? ? '-' : (month.incomplete * 100.0 / month.records).round, number.(month.billed))
+      month.lines.sort_by { |line| -line.billed }.each do |line|
+        puts format('  %-58s %9s textes %9s incomplets %14s car.', line.source, number.(line.records), number.(line.incomplete), number.(line.billed))
+      end
+    end
+
+    puts "== Rattrapage des N derniers mois (#{TranslationServices::CostEstimate::PRICE_PER_MILLION} USD / million de caractères, 500 000 gratuits une fois)"
+    result[:cumulative].each do |months, total|
+      puts format('  %3d mois : %14s car. %10.2f USD', months, number.(total[:billed]), total[:cost])
+    end
+  end
 end
