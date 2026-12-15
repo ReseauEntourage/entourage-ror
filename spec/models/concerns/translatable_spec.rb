@@ -181,7 +181,7 @@ describe Translatable do
         expect(request).to have_been_requested.once
         expect(stored.fr.content).to eq 'Bonjour'
         expect(stored.en.content).to eq 'Hello'
-        expect(stored.pl.content).to be_nil
+        expect(stored.es.content).to be_nil
         ChatMessage.any_instance.stub(:translate_field!).and_return('foo')
       end
     end
@@ -214,9 +214,17 @@ describe Translatable do
   end
 
   describe 'languages' do
-    it 'leave out German and Ukrainian for now' do
-      expect(Translation::LANGUAGES).to eq [:fr, :en, :es, :pl, :ro, :ar]
-      expect(create(:neighborhood, name: 'Foo', description: 'Bar').languages_to_translate).to eq [:en, :es, :pl, :ro, :ar]
+    it 'leave out German, Ukrainian, Polish and Romanian for now' do
+      expect(Translation::LANGUAGES).to eq [:fr, :en, :es, :ar]
+      expect(create(:neighborhood, name: 'Foo', description: 'Bar').languages_to_translate).to eq [:en, :es, :ar]
+    end
+
+    it 'still reads what was stored in a language that is no longer translated into' do
+      neighborhood = create(:neighborhood, name: 'Foo', description: 'Bar')
+      Translation.find_or_initialize_by(instance: neighborhood).update!(from_lang: 'fr', pl: { 'name' => 'Foo-pl' })
+
+      expect(neighborhood.reload.field_to_lang(:name, :pl)).to eq 'Foo-pl'
+      expect(neighborhood.field_to_lang(:name, :ro)).to eq 'Foo'
     end
   end
 
@@ -299,11 +307,12 @@ describe Translatable do
       end
 
       translate!
-      expect(request).to have_been_requested.times(5 * 2) # 5 target languages (the 6 of the app minus the author's), 2 fields
+      targets = Translation::LANGUAGES.size - 1 # the languages of the app minus the author's
+      expect(request).to have_been_requested.times(targets * 2) # 2 fields
 
       record.update_columns(description: 'Baz')
       translate!
-      expect(request).to have_been_requested.times(5 * 2 + 5) # only the description is sent again
+      expect(request).to have_been_requested.times(targets * 2 + targets) # only the description is sent again
 
       expect(Translation.find_by(instance: record).en.name).to eq('Foo+en')
       expect(Translation.find_by(instance: record).en.description).to eq('Baz+en')

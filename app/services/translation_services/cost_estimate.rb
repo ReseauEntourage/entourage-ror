@@ -8,7 +8,7 @@ module TranslationServices
   # The unit billed by the API is the character sent, so what is counted is what Translatable would send:
   #   - the text of the translatable fields (chat message: content; action/outing: title + description;
   #     neighborhood: name + description), the html tags of the descriptions removed;
-  #   - once per target language: the languages of Translation::LANGUAGES (6 today), minus the language of the
+  #   - once per target language: the languages of Translation::LANGUAGES (4 today), minus the language of the
   #     author when it is one of them (an author whose language is not one of them, e.g. "pt", is translated
   #     into all of them).
   #
