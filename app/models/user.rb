@@ -42,7 +42,7 @@ class User < ApplicationRecord
   before_save :capture_profile_fields_changed
   after_save :clean_up_passwords, if: :saved_change_to_encrypted_password?
   after_save :sync_newsletter, if: :saved_change_to_email?
-  after_commit :sync_sf_entreprise_participant_async
+  after_commit :sync_sf_entreprise_participant_async, if: :saved_change_to_sf_campaign_id?
   after_commit :publish_profile_update_event, if: :profile_fields_changed?
 
   has_many :followings, -> { where active: true }
@@ -469,8 +469,17 @@ class User < ApplicationRecord
     email_preference_newsletter.try(:sync_newsletter!)
   end
 
+  # sf_campaign_id is kept in options (EN-8878): register the user to the campaign when it
+  # changes only, not at every save
+  def saved_change_to_sf_campaign_id?
+    return false unless saved_change_to_options?
+
+    before, after = saved_change_to_options
+    before.to_h['sf_campaign_id'] != after.to_h['sf_campaign_id']
+  end
+
   def sync_sf_entreprise_participant_async
-    return unless sf_campaign_id
+    return unless sf_campaign_id.present?
 
     SyncSfEntrepriseParticipantJob.perform_later(sf_campaign_id, id)
   end

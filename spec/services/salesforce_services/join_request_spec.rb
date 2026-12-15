@@ -35,4 +35,60 @@ describe SalesforceServices::JoinRequest do
       it { expect(subject).to be(false) }
     end
   end
+
+  describe "#upsert" do
+    let(:join_request) { create(:join_request, joinable: create(:outing)) }
+    let(:service) { described_class.new(join_request) }
+
+    before do
+      SalesforceServices::Contact.any_instance.stub(:find_id) { contact_id }
+      SalesforceServices::Lead.any_instance.stub(:find_id) { lead_id }
+      SalesforceServices::Outing.any_instance.stub(:find_id) { "campaign-id" }
+      service.stub(:upsert_from_fields) { |fields| fields }
+    end
+
+    subject { service.upsert }
+
+    context "with a contact" do
+      let(:contact_id) { "existing-contact-id" }
+      let(:lead_id) { "lead-id" }
+
+      it { expect(subject["ContactId"]).to eq("existing-contact-id") }
+      it { expect(subject).not_to have_key("LeadId") }
+      it { expect(subject["CampaignId"]).to eq("campaign-id") }
+    end
+
+    context "without contact, with a lead" do
+      let(:contact_id) { nil }
+      let(:lead_id) { "lead-id" }
+
+      it { expect(subject["LeadId"]).to eq("lead-id") }
+      it { expect(subject).not_to have_key("ContactId") }
+      it { expect(subject["CampaignId"]).to eq("campaign-id") }
+
+      it "does not create a contact next to the lead" do
+        expect_any_instance_of(SalesforceServices::Contact).not_to receive(:upsert)
+        subject
+      end
+    end
+
+    context "without contact nor lead" do
+      let(:contact_id) { nil }
+      let(:lead_id) { nil }
+
+      before { SalesforceServices::Contact.any_instance.stub(:upsert) { "created-contact-id" } }
+
+      it { expect(subject["ContactId"]).to eq("created-contact-id") }
+      it { expect(subject).not_to have_key("LeadId") }
+    end
+
+    context "when the contact cannot be created" do
+      let(:contact_id) { nil }
+      let(:lead_id) { nil }
+
+      before { SalesforceServices::Contact.any_instance.stub(:upsert) { nil } }
+
+      it { expect(subject).to be_nil }
+    end
+  end
 end

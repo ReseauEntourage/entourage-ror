@@ -237,6 +237,56 @@ describe User, type: :model do
     end
   end
 
+  describe 'sync_sf_entreprise_participant_async' do
+    let(:campaign_id) { "0123456789ABCdeFGH" }
+    let(:other_campaign_id) { "0123456789ABCdeFGI" }
+
+    before { SyncSfEntrepriseParticipantJob.stub(:perform_later) }
+
+    context "at creation with a sf_campaign_id" do
+      let!(:user) { create(:public_user, sf_campaign_id: campaign_id) }
+
+      it { expect(SyncSfEntrepriseParticipantJob).to have_received(:perform_later).with(campaign_id, user.id).once }
+    end
+
+    context "at creation without sf_campaign_id" do
+      let!(:user) { create(:public_user) }
+
+      it { expect(SyncSfEntrepriseParticipantJob).not_to have_received(:perform_later) }
+    end
+
+    context "at creation with a blank sf_campaign_id" do
+      let!(:user) { create(:public_user, sf_campaign_id: "") }
+
+      it { expect(SyncSfEntrepriseParticipantJob).not_to have_received(:perform_later) }
+    end
+
+    context "when a user with a sf_campaign_id is saved again" do
+      let!(:user) { create(:public_user, sf_campaign_id: campaign_id) }
+
+      before { user.update!(first_name: "Other") }
+
+      it { expect(SyncSfEntrepriseParticipantJob).to have_received(:perform_later).once }
+    end
+
+    context "when another option changes" do
+      let!(:user) { create(:public_user, sf_campaign_id: campaign_id) }
+
+      before { user.update!(gender: "female") }
+
+      it { expect(SyncSfEntrepriseParticipantJob).to have_received(:perform_later).once }
+    end
+
+    context "when the sf_campaign_id changes" do
+      let!(:user) { create(:public_user, sf_campaign_id: campaign_id) }
+
+      before { user.update!(sf_campaign_id: other_campaign_id) }
+
+      it { expect(SyncSfEntrepriseParticipantJob).to have_received(:perform_later).with(other_campaign_id, user.id).once }
+      it { expect(SyncSfEntrepriseParticipantJob).to have_received(:perform_later).twice }
+    end
+  end
+
   describe 'goal=' do
     it { expect(build(:public_user, goal: 'offer_help').goal_choice).to eq('offer_help') }
     it { expect(build(:public_user, goal: 'offer_help').goal).to eq('offer_help') }

@@ -19,7 +19,7 @@ module SalesforceServices
     end
 
     def upsert
-      return unless contact_id = find_or_initialize_contact_id
+      return unless member_fields = find_or_initialize_member_fields
       return unless campaign_id = find_or_initialize_campaign_id
 
       status = "Inscrit"
@@ -28,8 +28,7 @@ module SalesforceServices
       # "hidden" status is not configurable for outing join_requests
 
       upsert_from_fields(
-        interface.mapped_fields.merge({
-          "ContactId" => contact_id,
+        interface.mapped_fields.merge(member_fields).merge({
           "CampaignId" => campaign_id,
           "Status" => status
         })
@@ -48,16 +47,8 @@ module SalesforceServices
 
     private
 
-    def find_or_initialize_contact_id
-      contact_id || contact_id!
-    end
-
-    def contact_id
-      @contact_id ||= SalesforceServices::Contact.new(user).find_id
-    end
-
-    def contact_id!
-      Contact.new(user).upsert
+    def find_or_initialize_member_fields
+      CampaignMemberPerson.new(user).find_or_initialize_fields
     end
 
     def find_or_initialize_campaign_id
