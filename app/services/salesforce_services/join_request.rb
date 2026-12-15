@@ -47,27 +47,8 @@ module SalesforceServices
 
     private
 
-    # The campaign member is the user's Contact or, when they only have a Lead, that Lead.
-    # A Contact is never created next to a Lead, as in SalesforceServices::User#upsert:
-    # Salesforce refuses it (DUPLICATES_DETECTED, Standard_Contact_Duplicate_Rule).
     def find_or_initialize_member_fields
-      return { "ContactId" => contact_id } if contact_id.present?
-      return { "LeadId" => lead_id } if lead_id.present?
-      return unless created_contact_id = contact_id!
-
-      { "ContactId" => created_contact_id }
-    end
-
-    def contact_id
-      @contact_id ||= SalesforceServices::Contact.new(user).find_id
-    end
-
-    def contact_id!
-      Contact.new(user).upsert
-    end
-
-    def lead_id
-      @lead_id ||= SalesforceServices::Lead.new(user).find_id
+      CampaignMemberPerson.new(user).find_or_initialize_fields
     end
 
     def find_or_initialize_campaign_id

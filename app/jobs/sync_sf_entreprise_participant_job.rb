@@ -5,11 +5,12 @@ class SyncSfEntrepriseParticipantJob
 
   def perform sf_campaign_id, user_id
     user = User.find(user_id)
-    sf_contact_id = SalesforceServices::Contact.new(user).find_id
+
+    return unless member_fields = SalesforceServices::CampaignMemberPerson.new(user).find_or_initialize_fields
 
     SalesforceServices::SfEntrepriseJoinRequest.new(
       sf_campaign_id: sf_campaign_id,
-      sf_contact_id: sf_contact_id
+      member_fields: member_fields
     ).upsert
   end
 

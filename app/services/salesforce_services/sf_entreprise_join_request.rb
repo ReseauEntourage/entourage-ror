@@ -2,18 +2,18 @@ module SalesforceServices
   class SfEntrepriseJoinRequest < Connect
     attr_accessor :user, :outing
 
-    def initialize sf_campaign_id:, sf_contact_id:
+    # member_fields: { "ContactId" => id } or { "LeadId" => id }, see CampaignMemberPerson
+    def initialize sf_campaign_id:, member_fields:
       @sf_campaign_id = sf_campaign_id
-      @sf_contact_id = sf_contact_id
+      @member_fields = member_fields
     end
 
     def upsert
-      upsert_from_fields({
-        "ContactId" => @sf_contact_id,
+      upsert_from_fields(@member_fields.merge({
         "CampaignId" => @sf_campaign_id,
         "Status" => "Participé",
         "Droit_l_image__c" => true,
-      })
+      }))
     end
 
     def interface
