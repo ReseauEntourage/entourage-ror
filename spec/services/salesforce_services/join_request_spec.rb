@@ -91,4 +91,19 @@ describe SalesforceServices::JoinRequest do
       it { expect(subject).to be_nil }
     end
   end
+
+  describe "#upsert with a deleted account" do
+    let(:join_request) { create(:join_request, joinable: create(:outing)) }
+    let(:service) { described_class.new(join_request) }
+
+    before { join_request.user.update_column(:deleted, true) }
+
+    it { expect(service.upsert).to be_nil }
+
+    it "sends nothing to Salesforce" do
+      expect(service).not_to receive(:upsert_from_fields)
+      expect_any_instance_of(SalesforceServices::Contact).not_to receive(:find_id)
+      service.upsert
+    end
+  end
 end

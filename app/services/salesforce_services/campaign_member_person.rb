@@ -8,8 +8,10 @@ module SalesforceServices
     end
 
     # { "ContactId" => id } or { "LeadId" => id }, to merge into the CampaignMember fields;
-    # creates the Contact when the user has neither
+    # creates the Contact when the user has neither. nil for a deleted account: its personal
+    # data is anonymized and must not reach Salesforce.
     def find_or_initialize_fields
+      return if @user.deleted?
       return { "ContactId" => contact_id } if contact_id.present?
       return { "LeadId" => lead_id } if lead_id.present?
       return unless created_contact_id = Contact.new(@user).upsert

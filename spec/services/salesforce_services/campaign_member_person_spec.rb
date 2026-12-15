@@ -38,6 +38,20 @@ describe SalesforceServices::CampaignMemberPerson do
       it { expect(subject).to eq({ "ContactId" => "created-contact-id" }) }
     end
 
+    context "with a deleted account" do
+      let(:contact_id) { "existing-contact-id" }
+      let(:lead_id) { nil }
+
+      before { user.update_column(:deleted, true) }
+
+      it { expect(subject).to be_nil }
+
+      it "does not look for it in Salesforce" do
+        expect_any_instance_of(SalesforceServices::Contact).not_to receive(:find_id)
+        subject
+      end
+    end
+
     context "when the contact cannot be created" do
       let(:contact_id) { nil }
       let(:lead_id) { nil }
