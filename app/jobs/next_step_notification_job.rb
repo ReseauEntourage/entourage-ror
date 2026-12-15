@@ -4,11 +4,14 @@ require Rails.root.join('lib/tasks/outing_tasks').to_s
 # enqueued by `rake next_steps:notify` on Monday morning, 9 or 10 (Paris time):
 # 1. eligibility checked again, it may have changed since the enqueue;
 # 2. channels known before the engine runs: no channel, the planning only;
-# 3. the hero set by NextSteps::Current#call, so that the card of the app
+# 3. during the welcome journey, the planning only, before the engine runs:
+#    the card may show a hero then, but the Monday announces none, and the job
+#    never starts the 7 days of a hero the user has not seen;
+# 4. the hero set by NextSteps::Current#call, so that the card of the app
 #    shows the announced suggestion; nothing to announce, the planning only;
-# 4. each channel reserved (unique row per week), sent, then marked sent:
+# 5. each channel reserved (unique row per week), sent, then marked sent:
 #    a job run twice sends nothing twice, a retry takes the unsent row back;
-# 5. no digest (unsubscribed, stopped, no address): the planning instead.
+# 6. no digest (unsubscribed, stopped, no address): the planning instead.
 class NextStepNotificationJob
   include Sidekiq::Worker
 
@@ -24,6 +27,7 @@ class NextStepNotificationJob
     email = email_possible?
     device = device_possible?
     return send_planning unless email || device
+    return send_planning unless Onboarding::Journey.new(user, now: now).removed?
 
     hero = NextSteps::Current.new(user, now: now).call
     return send_planning unless hero
