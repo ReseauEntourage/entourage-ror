@@ -2,9 +2,9 @@
   <%= render 'admin/supervision/nav' %>
   <%= sv_header 'Base de données', @report, intro: "Diagnostic lu dans les vues statistiques de PostgreSQL (ce que lisent heroku pg:diagnose et pg:outliers), sans toucher aux tables de l'application. Les compteurs cumulent depuis la dernière remise à zéro des statistiques. Les valeurs écrites dans les requêtes sont masquées (?)." %>
 
-  <% if @error %>
-    <div class="alert alert-danger"><%= @error %></div>
-  <% else %>
+  <%= render 'admin/supervision/snapshot' %>
+
+  <% if @report %>
     <p>
       PostgreSQL <%= @report.database['version'] %> · base <strong><%= @report.database['name'] %></strong> :
       <%= number_to_human_size @report.database['size_bytes'] %> · statistiques cumulées depuis le <%= sv_time @report.database['stats_reset'] %>.

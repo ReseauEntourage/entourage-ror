@@ -3,8 +3,11 @@ module Supervision
   # default (ACTIVERECORD_STATEMENT_TIMEOUT, 2s) is too short for an analysis, but an
   # analysis must never be able to hold a connection for long on the production
   # database either. Everything is read only.
+  #
+  # The analyses run in the background only (Supervision::Snapshot: scheduled task or
+  # Sidekiq job), never in a web request, hence a timeout longer than Rack::Timeout's 5 s.
   module Guard
-    TIMEOUT = '8s'.freeze
+    TIMEOUT = '30s'.freeze
 
     module_function
 

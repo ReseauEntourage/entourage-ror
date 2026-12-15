@@ -2,11 +2,11 @@
   <%= render 'admin/supervision/nav' %>
   <%= sv_header 'Salesforce : données non synchronisées', @report, intro: "Source : table salesforce_sync_failures, alimentée par SalesforceJob (qui ne réessaie jamais). Une ligne disparaît dès que l'enregistrement est de nouveau synchronisé avec succès. Seuls les échecs survenus depuis la mise en service de cette page sont connus." %>
 
-  <% if @error %>
-    <div class="alert alert-danger"><%= @error %></div>
-  <% elsif @report.total.zero? %>
+  <%= render 'admin/supervision/snapshot' %>
+
+  <% if @report&.total&.zero? %>
     <div class="alert alert-success">Aucun enregistrement en échec de synchronisation.</div>
-  <% else %>
+  <% elsif @report %>
     <p>
       <strong><%= number_with_delimiter @report.total %></strong> enregistrement(s) non synchronisé(s), dont <strong><%= @report.last_24h %></strong> ont échoué
       dans les dernières 24 h. Le plus ancien échec date du <%= sv_time @report.oldest_failed_at %>.

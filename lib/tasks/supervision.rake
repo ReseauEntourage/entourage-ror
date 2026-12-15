@@ -1,7 +1,11 @@
 namespace :supervision do
-  desc 'Recompute the supervision overview and log what needs an action, then alert Slack on what changed (every hour, Heroku Scheduler)'
+  desc 'Compute the supervision analyses that are due (all of them with FORCE=1), log what needs an action, then alert Slack on what changed (every hour, Heroku Scheduler)'
   task refresh_overview: :environment do
-    result = Supervision::Overview.call(refresh: true)
+    Supervision::Snapshot.refresh_due(force: ENV['FORCE'].present?) do |entry, ms|
+      puts "type=supervision.computed source=#{entry.key} result=#{entry.failed? ? 'failed' : 'ok'} ms=#{ms}"
+    end
+
+    result = Supervision::Overview.call
 
     puts "type=supervision.refreshed errors=#{result.errors} warnings=#{result.warnings}"
     result.issues.each do |issue|

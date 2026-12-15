@@ -22,7 +22,7 @@ module Supervision
     STATE_TTL = 7.days
     RECAP_HOUR = 9
     FAILING_RUNS = 3
-    FAILING_LABEL = 'Analyse impossible'.freeze
+    FAILING_LABEL = Overview::FAILED_LABEL
     ICONS = { error: ':red_circle:', warning: ':large_yellow_circle:' }.freeze
 
     # What was done: :disabled, :unchanged, :sent or :failed.

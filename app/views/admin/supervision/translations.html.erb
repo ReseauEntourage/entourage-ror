@@ -13,9 +13,9 @@
     <% end %>
   </div>
 
-  <% if @error %>
-    <div class="alert alert-danger"><%= @error %></div>
-  <% else %>
+  <%= render 'admin/supervision/snapshot' %>
+
+  <% if @report %>
     <% if @report.disabled_on_write %>
       <div class="alert alert-warning">DISABLE_TRANSLATIONS_ON_WRITE est actif : plus aucune traduction n'est créée.</div>
     <% end %>
