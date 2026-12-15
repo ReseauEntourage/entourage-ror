@@ -7,7 +7,7 @@ describe Api::V1::NextStepsController, type: :controller do
 
   def ready! user, segment: 'Contributeur', sub_segment: nil
     address = create(:address, user: user, latitude: 48.8566, longitude: 2.3522, postal_code: '75001')
-    user.update_columns(address_id: address.id, first_sign_in_at: 40.days.ago, created_at: 40.days.ago)
+    user.update_columns(address_id: address.id)
     create(:user_segment, user: user, engagement_segment: segment, engagement_sub_segment: sub_segment)
     user.reload
   end
@@ -19,14 +19,20 @@ describe Api::V1::NextStepsController, type: :controller do
       expect(response.status).to eq(401)
     end
 
-    it 'returns no hero during the welcome journey' do
+    # the apps show the welcome journey above the card (EN-9938)
+    it 'returns a hero to a new member, during the welcome journey' do
+      ready!(user)
+      group = create(:neighborhood, **nearby)
+
       get :current, params: { token: user.token }
 
+      expect(Onboarding::Journey.new(user.reload).removed?).to be(false)
       expect(response.status).to eq(200)
-      expect(result).to eq('next_step' => nil)
+      expect(result['next_step']).to include('kind' => 'neighborhood', 'placement' => 'hero')
+      expect(result['next_step']['target']['id']).to eq(group.id)
     end
 
-    context 'once the welcome journey is over' do
+    context 'with a located user' do
       before { ready!(user) }
 
       let!(:group) { create(:neighborhood, interest_list: ['sport'], **nearby) }

@@ -109,6 +109,21 @@ describe NextStepNotificationJob do
     expect(channels).to eq(%w[planning])
   end
 
+  it 'announces nothing during the welcome journey, even with a hero shown by the app' do
+    device!
+    user.update_columns(first_sign_in_at: monday - 1.day, created_at: monday - 1.day)
+    hero = create(:next_step, user: user, kind: 'neighborhood', target_type: 'Neighborhood', target_id: group.id,
+      first_displayed_at: monday - 1.day, expires_at: monday + 6.days)
+
+    perform
+
+    expect(NotificationJob).not_to have_received(:perform_later)
+    expect(digests).to be_empty
+    expect(MemberMailer).to have_received(:weekly_planning).once
+    expect(channels).to eq(%w[planning])
+    expect(NextStep.pluck(:id)).to eq([hero.id])
+  end
+
   it 'sends the push and the planning to a user unsubscribed from the digest' do
     device!
     EmailPreferencesService.update_subscription(user: user, subscribed: false, category: :next_step_digest)

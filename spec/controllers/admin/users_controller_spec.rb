@@ -195,7 +195,8 @@ describe Admin::UsersController do
     render_views
 
     let!(:admin) { admin_basic_login }
-    let(:user) { FactoryBot.create(:public_user, first_sign_in_at: 40.days.ago, created_at: 40.days.ago) }
+    # a new member, whose welcome journey is displayed: the preview shows a hero all the same
+    let(:user) { FactoryBot.create(:public_user) }
 
     before { FactoryBot.create(:user_segment, user: user, engagement_segment: 'Silencieux', engagement_sub_segment: 'Dormant') }
 
