@@ -14,6 +14,9 @@ module SalesforceServices
         "Status" => "Participé",
         "Droit_l_image__c" => true,
       }))
+    rescue Restforce::ErrorCode::DuplicateValue
+      # "Déjà membre de campagne": the user is already registered to this campaign
+      nil
     end
 
     def interface

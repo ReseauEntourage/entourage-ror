@@ -34,6 +34,19 @@ describe SyncSfEntrepriseParticipantJob do
     it { expect(sent_fields.first["CampaignId"]).to eq("campaign-id") }
   end
 
+  context "when the user is already a member of the campaign" do
+    let(:contact_id) { "contact-id" }
+    let(:lead_id) { nil }
+
+    before do
+      SalesforceServices::SfEntrepriseJoinRequest.any_instance.stub(:upsert_from_fields) do
+        raise Restforce::ErrorCode::DuplicateValue.new("DUPLICATE_VALUE: Déjà membre de campagne.")
+      end
+    end
+
+    it { expect { subject }.not_to raise_error }
+  end
+
   context "when no contact can be found nor created" do
     let(:contact_id) { nil }
     let(:lead_id) { nil }

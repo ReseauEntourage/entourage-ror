@@ -1,5 +1,8 @@
 module SalesforceServices
   class JoinRequest < Connect
+    # statuses the CRM gives before a registration: the registration replaces them
+    INVITATION_STATUSES = ["Envoyé", "À cibler"].freeze
+
     attr_accessor :user, :outing
 
     def initialize instance
@@ -27,12 +30,17 @@ module SalesforceServices
       status = "A annulé" if instance.cancelled?
       # "hidden" status is not configurable for outing join_requests
 
-      upsert_from_fields(
-        interface.mapped_fields.merge(member_fields).merge({
-          "CampaignId" => campaign_id,
-          "Status" => status
-        })
-      )
+      begin
+        upsert_from_fields(
+          interface.mapped_fields.merge(member_fields).merge({
+            "CampaignId" => campaign_id,
+            "Status" => status
+          })
+        )
+      rescue Restforce::ErrorCode::DuplicateValue
+        # "Déjà membre de campagne": the person is already in the campaign (invited by the CRM...)
+        attach_to_member(campaign_id, member_fields, status) || raise
+      end
     end
 
     def destroy
@@ -53,6 +61,29 @@ module SalesforceServices
 
     def find_or_initialize_campaign_id
       campaign_id || campaign_id!
+    end
+
+    # links the registration to the person's existing CampaignMember. Its status changes from an
+    # invitation status only: a status the CRM set afterwards (Participé, No Show...) stays.
+    def attach_to_member campaign_id, member_fields, status
+      field, person_id = member_fields.first
+      external_id = interface.external_id_value
+
+      return unless member = client.query(%(
+        select Id, Status, #{external_id}
+        from #{interface.table_name}
+        where CampaignId = '#{campaign_id}' and #{field} = '#{person_id}'
+      )).first
+
+      # the member of another registration of the same person (another account): nothing to add
+      return member["Id"] if member[external_id].present?
+
+      fields = interface.mapped_fields.except("Status").merge(external_id => instance.id)
+      fields["Status"] = status if INVITATION_STATUSES.include?(member["Status"])
+
+      client.update!(interface.table_name, Id: member["Id"], **fields)
+
+      member["Id"]
     end
 
     def campaign_id

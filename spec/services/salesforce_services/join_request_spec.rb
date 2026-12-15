@@ -92,6 +92,67 @@ describe SalesforceServices::JoinRequest do
     end
   end
 
+  describe "#upsert when the person is already a member of the campaign" do
+    let(:join_request) { create(:join_request, joinable: create(:outing)) }
+    let(:service) { described_class.new(join_request) }
+    let(:client) { double("client") }
+    let(:existing_member) { { "Id" => "member-id", "Status" => existing_status, "JoinRequestId__c" => existing_join_request_id } }
+    let(:existing_status) { "Envoyé" }
+    let(:existing_join_request_id) { nil }
+
+    before do
+      SalesforceServices::Contact.any_instance.stub(:find_id) { "contact-id" }
+      SalesforceServices::Outing.any_instance.stub(:find_id) { "campaign-id" }
+      service.stub(:client) { client }
+      service.stub(:upsert_from_fields) { raise Restforce::ErrorCode::DuplicateValue.new("DUPLICATE_VALUE: Déjà membre de campagne.") }
+      allow(client).to receive(:query) { existing_member ? [existing_member] : [] }
+      allow(client).to receive(:update!) { true }
+    end
+
+    subject { service.upsert }
+
+    context "invited by the CRM" do
+      it { expect(subject).to eq("member-id") }
+
+      it "links the registration and replaces the invitation status" do
+        subject
+        expect(client).to have_received(:update!).with("CampaignMember", hash_including(Id: "member-id", "JoinRequestId__c" => join_request.id, "Status" => "Inscrit"))
+      end
+
+      it "looks for the member of this person in this campaign" do
+        subject
+        expect(client).to have_received(:query).with(a_string_including("CampaignId = 'campaign-id' and ContactId = 'contact-id'"))
+      end
+    end
+
+    context "with a status the CRM set afterwards" do
+      let(:existing_status) { "Participé" }
+
+      it "links the registration and keeps the status" do
+        subject
+        expect(client).to have_received(:update!).with("CampaignMember", hash_including("JoinRequestId__c" => join_request.id))
+        expect(client).not_to have_received(:update!).with("CampaignMember", hash_including("Status" => anything))
+      end
+    end
+
+    context "already the member of another registration" do
+      let(:existing_join_request_id) { 123.0 }
+
+      it { expect(subject).to eq("member-id") }
+
+      it "changes nothing" do
+        subject
+        expect(client).not_to have_received(:update!)
+      end
+    end
+
+    context "when no member is found" do
+      let(:existing_member) { nil }
+
+      it { expect { subject }.to raise_error(Restforce::ErrorCode::DuplicateValue) }
+    end
+  end
+
   describe "#upsert with a deleted account" do
     let(:join_request) { create(:join_request, joinable: create(:outing)) }
     let(:service) { described_class.new(join_request) }
