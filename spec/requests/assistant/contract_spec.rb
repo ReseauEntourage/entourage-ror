@@ -19,6 +19,7 @@ describe 'Assistant contract: the requests of the assistant', type: :request do
   PLACEHOLDER_OUTING = 'a1b2c3d4e5f6'.freeze
   PLACEHOLDER_GROUP = 'g1abc2def345'.freeze
   PLACEHOLDER_MEMBER = 'u-9'.freeze
+  PLACEHOLDER_HELP_REQUEST = 'h1'.freeze
   # The categories of help of the assistant's test data are numbers, those of Local are slugs.
   CATEGORIES = { '3' => 'services', '4' => 'equipment' }.freeze
 
@@ -72,7 +73,7 @@ describe 'Assistant contract: the requests of the assistant', type: :request do
     create :solicitation, user: user, title: 'Aide pour mes courses', latitude: 45.764, longitude: 4.8357, section_list: ['services']
     create :contribution, user: user, title: 'Je prête mon vélo', latitude: 45.764, longitude: 4.8357, section_list: ['equipment']
     create :moderation_area, departement: '*', animator: animator
-    create :solicitation, user: paul, title: 'Besoin de courses', latitude: 45.764, longitude: 4.8357, section_list: ['services']
+    @paul_request = create :solicitation, user: paul, title: 'Besoin de courses', latitude: 45.764, longitude: 4.8357, section_list: ['services']
     create :contribution, user: paul, title: 'Je prête une perceuse', latitude: 45.764, longitude: 4.8357, section_list: ['equipment']
 
     allow(Geocoder).to receive(:search).and_call_original
@@ -85,7 +86,7 @@ describe 'Assistant contract: the requests of the assistant', type: :request do
     {
       user.uuid => '<user-uuid>', organizer.uuid => '<organizer-uuid>', paul.uuid => '<paul-uuid>', animator.uuid => '<animator-uuid>',
       outing.uuid_v2 => '<outing-id>', women_outing.uuid_v2 => '<women-outing-id>', chat_outing.uuid_v2 => '<chat-outing-id>',
-      group.uuid_v2 => '<group-id>'
+      group.uuid_v2 => '<group-id>', @paul_request.uuid_v2 => '<help-request-id>'
     }
   end
 
@@ -105,6 +106,7 @@ describe 'Assistant contract: the requests of the assistant', type: :request do
 
   def real_path path
     path.sub(PLACEHOLDER_OUTING, outing.uuid_v2).sub(PLACEHOLDER_GROUP, group.uuid_v2).sub(PLACEHOLDER_MEMBER, paul.uuid)
+        .sub("/help_requests/#{PLACEHOLDER_HELP_REQUEST}", "/help_requests/#{@paul_request.uuid_v2}")
   end
 
   def real_value value

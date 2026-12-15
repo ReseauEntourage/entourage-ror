@@ -1,0 +1,10 @@
+{
+  "status": 404,
+  "headers": {},
+  "body": {
+    "error": {
+      "code": "NOT_FOUND",
+      "message": "Help request not found."
+    }
+  }
+}
