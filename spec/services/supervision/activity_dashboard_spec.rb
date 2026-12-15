@@ -76,8 +76,8 @@ describe Supervision::ActivityDashboard do
     expect(metric(:outings).yesterday).to eq 1
   end
 
-  it 'lists the shown days, today first' do
-    expect(result.days.first).to eq today
+  it 'lists the shown days, yesterday first (the current day is not over)' do
+    expect(result.days.first).to eq yesterday
     expect(result.days.size).to eq described_class::SHOWN_DAYS
   end
 end

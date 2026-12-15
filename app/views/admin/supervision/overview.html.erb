@@ -3,14 +3,15 @@
 
   <div class="h1" style="display: flex; align-items: center; gap: 12px">
     <div style="flex-grow: 1">Synthèse : ce qui demande une action</div>
-    <%= button_to 'Rafraîchir', admin_supervision_refresh_path, method: :post, class: 'btn btn-default',
-          data: { disable_with: 'Calcul en cours…' } %>
+    <%= button_to 'Tout recalculer', admin_supervision_refresh_path, method: :post, class: 'btn btn-default',
+          disabled: @report.pending_since.any?, data: { disable_with: 'Demande en cours…' } %>
   </div>
   <p class="text-muted">
     Seuls les indicateurs jaunes et rouges des autres pages sont repris ici ; chaque ligne mène à la page qui détaille.
-    Relevé le <%= sv_time @report.fetched_at %> (conservé 5 minutes : les indicateurs se lisent « maintenant », un relevé quotidien
-    masquerait pendant des heures un problème apparu ou déjà résolu).
+    Rien n'est calculé à l'ouverture de la page : chaque analyse est relevée en arrière-plan par la tâche planifiée,
+    à la fréquence indiquée plus bas, et la page lit le dernier relevé.
   </p>
+  <%= render 'admin/supervision/reload', since: @report.pending_since %>
 
   <% if @report.issues.empty? %>
     <div class="alert alert-success">Rien à signaler : tous les indicateurs analysés sont au vert.</div>
@@ -33,16 +34,22 @@
     </table>
   <% end %>
 
-  <% unanalyzed = @report.sources.reject { |source| source.status == :analyzed } %>
-  <% if unanalyzed.any? %>
-    <h4>Sources non analysées</h4>
-    <ul>
-      <% unanalyzed.each do |source| %><li><%= link_to source.title, source.path %> : <%= source.message %></li><% end %>
-    </ul>
-  <% end %>
-
-  <p class="text-muted">
-    Durée du calcul : <%= @report.sources.sum { |source| source.ms.to_i } %> ms
-    (<%= @report.sources.map { |source| "#{source.title.downcase} #{source.ms} ms" }.join(', ') %>).
-  </p>
+  <h4>Relevés</h4>
+  <% statuses = { analyzed: ['à jour', 'success'], stale: ['ancien', 'warning'], failed: ['en échec', 'danger'], missing: ['absent', 'default'] } %>
+  <table class="custom-table">
+    <thead><th>Source</th><th>Relevé</th><th>Durée du calcul</th><th>Fréquence</th><th>État</th></thead>
+    <% @report.sources.each do |source| %>
+      <% label, css = statuses.fetch(source.status) %>
+      <tr>
+        <td><%= link_to source.title, source.path %></td>
+        <td><%= source.cadence ? sv_time(source.computed_at) : 'lu à l’ouverture (Redis)' %></td>
+        <td><%= sv_mean source.ms %></td>
+        <td><%= source.cadence || '—' %></td>
+        <td>
+          <span class="label label-<%= css %>"><%= label %></span>
+          <% if source.pending_since %><span class="text-muted">calcul en cours</span><% elsif source.message %><span class="text-muted"><%= source.message %></span><% end %>
+        </td>
+      </tr>
+    <% end %>
+  </table>
 </div></div></div>

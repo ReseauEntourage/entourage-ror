@@ -20,17 +20,24 @@ describe Supervision::Overview do
   end
 
   describe '#call' do
-    subject(:result) { described_class.new.call }
+    # what the scheduled task does: the snapshots, then the synthesis
+    subject(:result) do
+      Supervision::Snapshot.refresh_due
+      described_class.call
+    end
 
-    it 'analyzes every source, and says when the emails have no snapshot yet' do
+    it 'reads every source, and says when the emails have no snapshot yet' do
       expect(result.sources.map(&:key)).to eq %i(emails sms push openai translations salesforce activity requests database)
       expect(result.sources.find { |s| s.key == :emails }).to have_attributes(status: :missing)
+      expect(issue(result, 'Pas encore de relevé')).to have_attributes(source: 'Emails', state: :warning)
       expect(result.sources.reject { |s| s.key == :emails }.map(&:status).uniq).to eq [:analyzed]
-      expect(result.sources.map(&:ms)).to all(be_a(Integer))
+      expect(result.sources.reject { |s| s.key == :emails }.map(&:ms)).to all(be_a(Integer))
+      expect(result.sources.find { |s| s.key == :sms }).to have_attributes(cadence: 'toutes les heures', computed_at: be_within(1.minute).of(now))
+      expect(result.sources.find { |s| s.key == :activity }.cadence).to eq 'une fois par jour'
     end
 
     it 'reports nothing for the sources that are fine, or that have nothing to say' do
-      expect(result.issues.map(&:source)).not_to include('Emails', 'OpenAI', 'Salesforce', 'Base de données')
+      expect(result.issues.map(&:source)).not_to include('OpenAI', 'Salesforce', 'Base de données')
     end
 
     it 'words an SMS failure' do
@@ -161,52 +168,67 @@ describe Supervision::Overview do
   end
 
   describe '.call' do
-    it 'keeps the result for a while, and shares it' do
-      first = described_class.call
-
-      expect(Supervision::SmsDashboard).not_to receive(:call)
-      second = described_class.call
-
-      expect(second.fetched_at).to be_within(1.second).of(first.fetched_at)
-      expect(second.sources.map(&:key)).to eq first.sources.map(&:key)
+    def compute_all
+      Supervision::Snapshot.refresh_due(now: now, force: true)
     end
 
-    it 'gives back what was stored, with its states and paths' do
-      SalesforceSyncFailure.record!('User', 12, 'upsert', StandardError.new('boom'))
-      described_class.call
+    it 'computes nothing: it reads the snapshots' do
+      compute_all
 
-      stored = described_class.read_snapshot
+      Supervision::Snapshot::DASHBOARDS.each_value { |dashboard, _| expect(dashboard).not_to receive(:call) }
+      result = described_class.call(request: true)
 
-      expect(stored.issues.map(&:state)).to all(be_a(Symbol))
-      expect(stored.issues.find { |i| i.source == 'Salesforce' }.path).to eq Rails.application.routes.url_helpers.admin_supervision_salesforce_path
-      expect(stored.warnings).to be >= 1
+      expect(result.sources.map(&:status).uniq).to eq %i(missing analyzed) # the emails have no snapshot
     end
 
-    it 'recomputes when the snapshot is too old, or when asked' do
-      described_class.call
+    it 'asks for the snapshots that are missing when the page is opened, and says they are being computed' do
+      allow(SupervisionRefreshJob).to receive(:perform_async)
 
-      travel_to = Time.zone.now + described_class::CACHE_TTL + 1.minute
-      allow(Time.zone).to receive(:now).and_return(travel_to)
-      expect(Supervision::SmsDashboard).to receive(:call).and_call_original
-      described_class.call
-      allow(Time.zone).to receive(:now).and_call_original
+      result = described_class.call(request: true)
 
-      expect(Supervision::SmsDashboard).to receive(:call).and_call_original
-      described_class.call(refresh: true)
+      expect(SupervisionRefreshJob).to have_received(:perform_async).exactly(Supervision::Snapshot.keys.size).times
+      sms = result.sources.find { |s| s.key == :sms }
+      expect(sms).to have_attributes(status: :missing, message: 'calcul en cours')
+      expect(sms.pending_since).to be_within(1.minute).of(now)
+      expect(result.pending_since.size).to eq Supervision::Snapshot.keys.size
+    end
+
+    it 'does not ask for anything from the scheduled task, which computes before' do
+      expect(SupervisionRefreshJob).not_to receive(:perform_async)
+
+      described_class.call
+    end
+
+    it 'flags a snapshot that is too old, and still words what it says' do
+      SmsDelivery.create!(phone_number: '+33600000000', status: 'Sending Error', sms_type: 'welcome', provider: 'AWS', created_at: 1.hour.ago)
+      compute_all
+
+      result = described_class.call(now: now + 4.hours)
+
+      expect(result.sources.find { |s| s.key == :sms }.status).to eq :stale
+      expect(result.sources.find { |s| s.key == :activity }.status).to eq :analyzed # daily
+      expect(result.issues.select { |i| i.label == 'Relevé ancien' }.map(&:source)).to include('SMS', 'Push', 'Base de données')
+      expect(issue(result, 'SMS')).to have_attributes(state: :error)
+    end
+
+    it 'reports the last computation that failed, not the result before it' do
+      SmsDelivery.create!(phone_number: '+33600000000', status: 'Sending Error', sms_type: 'welcome', provider: 'AWS', created_at: 1.hour.ago)
+      compute_all
+      allow(Supervision::SmsDashboard).to receive(:call).and_raise(Supervision::Error, 'analyse abandonnée : une requête a dépassé 30s')
+      Supervision::Snapshot.compute(:sms, now: now + 1.minute)
+
+      result = described_class.call
+
+      expect(result.sources.find { |s| s.key == :sms }).to have_attributes(status: :failed, message: include('dépassé 30s'))
+      expect(result.issues.select { |i| i.source == 'SMS' }.map(&:label)).to eq ['Analyse impossible']
     end
 
     it 'still answers when Redis is down' do
+      allow($redis).to receive(:mget).and_raise(Redis::CannotConnectError)
       allow($redis).to receive(:get).and_raise(Redis::CannotConnectError)
       allow($redis).to receive(:set).and_raise(Redis::CannotConnectError)
 
-      expect(described_class.call.sources.size).to eq 9
-    end
-
-    it 'ignores a snapshot it can not read' do
-      $redis.set(described_class::CACHE_KEY, '{not json')
-
-      expect(described_class.read_snapshot).to be_nil
-      expect(described_class.call.sources.size).to eq 9
+      expect(described_class.call(request: true).sources.size).to eq 9
     end
   end
 end

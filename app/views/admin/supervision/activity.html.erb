@@ -2,13 +2,13 @@
   <%= render 'admin/supervision/nav' %>
   <%= sv_header "Pouls d'activité", @report, intro: "Hier est comparé à la moyenne du même jour de la semaine sur les #{Supervision::ActivityDashboard::WEEKS} semaines précédentes. Une chute brutale signale souvent une panne en amont (SMS, API, version de l'application). Les sessions ne sont pas comptées : la table session_histories n'a pas d'index sur la date." %>
 
-  <% if @error %>
-    <div class="alert alert-danger"><%= @error %></div>
-  <% else %>
+  <%= render 'admin/supervision/snapshot' %>
+
+  <% if @report %>
     <table class="custom-table">
       <thead>
         <th>État</th><th>Indicateur</th><th>Hier</th><th>Référence</th><th>Écart</th>
-        <% @report.days.each do |day| %><th><%= l day, format: '%a %d/%m' %><%= ' (en cours)' if day == Time.zone.today %></th><% end %>
+        <% @report.days.each do |day| %><th><%= l day, format: '%a %d/%m' %></th><% end %>
       </thead>
       <% @report.metrics.each do |metric| %>
         <tr>

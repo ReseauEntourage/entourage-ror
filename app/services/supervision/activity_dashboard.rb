@@ -45,7 +45,8 @@ module Supervision
         Result.new(
           state: metrics.map(&:state).max_by { |state| RANK.fetch(state) },
           metrics: metrics,
-          days: ((@today - SHOWN_DAYS + 1)..@today).to_a.reverse,
+          # computed once a day (Supervision::Snapshot): the current day would be shown almost empty
+          days: ((@yesterday - SHOWN_DAYS + 1)..@yesterday).to_a.reverse,
           yesterday: @yesterday
         )
       end

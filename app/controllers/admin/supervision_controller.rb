@@ -1,6 +1,9 @@
 module Admin
   # Supervision pages of the platform, for super admins: one page per source that can
   # fail silently (see app/services/supervision). The emails page is in SuperAdminController.
+  #
+  # No page computes its analysis: it shows the last snapshot (Supervision::Snapshot), and asks
+  # for a new one, computed in the background, when it is missing or due.
   class SupervisionController < Admin::BaseController
     PER_PAGE = 50
 
@@ -10,30 +13,33 @@ module Admin
 
     # What needs an action, over every other page
     def overview
-      @report = Supervision::Overview.call
+      @report = Supervision::Overview.call(request: true)
     end
 
-    # Recomputes the synthesis now, instead of waiting for the snapshot to expire
-    def refresh_overview
-      Supervision::Overview.call(refresh: true)
+    # Asks for a new snapshot of one analysis (params[:source]) or of all of them, computed in the
+    # background (the page shows it once it is there), then goes back to the page.
+    def refresh
+      source = Supervision::Snapshot.keys.find { |key| key.to_s == params[:source] }
 
-      redirect_to admin_supervision_overview_path
+      (source ? [source] : Supervision::Snapshot.keys).each { |key| Supervision::Snapshot.request(key) }
+
+      redirect_to source ? source_path(source) : admin_supervision_overview_path
     end
 
     def sms
-      load_report Supervision::SmsDashboard
+      load_snapshot :sms
     end
 
     def push
-      load_report Supervision::PushDashboard
+      load_snapshot :push
     end
 
     def openai
-      load_report Supervision::OpenaiDashboard
+      load_snapshot :openai
     end
 
     def translations
-      load_report Supervision::TranslationsDashboard
+      load_snapshot :translations
       @probe = flash[:probe]
     end
 
@@ -46,7 +52,7 @@ module Admin
     end
 
     def salesforce
-      load_report Supervision::SalesforceDashboard
+      load_snapshot :salesforce
 
       @type = params[:type].presence
       @failures = SalesforceSyncFailure.recent
@@ -55,24 +61,29 @@ module Admin
     end
 
     def activity
-      load_report Supervision::ActivityDashboard
+      load_snapshot :activity
     end
 
+    # Read when opened: Redis only, no database query
     def requests
       @kind = params[:kind].presence
-      load_report Supervision::RequestsDashboard, kind: @kind
+      @report = Supervision::RequestsDashboard.call(kind: @kind)
     end
 
     def database
-      load_report Supervision::DatabaseDashboard
+      load_snapshot :database
     end
 
     private
 
-    def load_report(dashboard, **options)
-      @report = dashboard.call(**options)
-    rescue Supervision::Error => e
-      @error = e.message
+    def load_snapshot(key)
+      @entry = Supervision::Snapshot.fetch(key)
+      @report = @entry.result
+    end
+
+    def source_path(key)
+      path_helper = Supervision::Overview::SOURCES.find { |source| source.first == key }[2]
+      public_send(path_helper)
     end
   end
 end

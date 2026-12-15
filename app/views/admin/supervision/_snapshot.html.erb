@@ -1,0 +1,23 @@
+<%# When the analysis shown was computed, and a button to compute it again (in the background) %>
+<div class="well well-sm" style="display: flex; align-items: center; gap: 12px">
+  <div style="flex-grow: 1">
+    <% if @entry.computed_at %>
+      Relevé du <strong><%= sv_time @entry.computed_at %></strong> (il y a <%= time_ago_in_words @entry.computed_at %>, calculé en <%= sv_mean @entry.ms %>),
+      recalculé <%= @entry.cadence[:label] %>.
+    <% else %>
+      Pas encore de relevé.
+    <% end %>
+    <% if @entry.pending? %><strong>Calcul en cours</strong> (demandé à <%= l @entry.pending_since, format: '%H:%M:%S' %>), la page se recharge seule.<% end %>
+  </div>
+  <%= button_to 'Recalculer', admin_supervision_refresh_path(source: @entry.key), method: :post, class: 'btn btn-default',
+        disabled: @entry.pending?, data: { disable_with: 'Demande en cours…' } %>
+</div>
+<%= render 'admin/supervision/reload', since: [@entry.pending_since].compact %>
+<% if @entry.failed? %>
+  <div class="alert alert-danger">
+    Le dernier calcul (<%= sv_time @entry.failed_at %>) a échoué : <%= @entry.error %>.
+    <%= 'Le relevé affiché est le précédent.' if @report %>
+  </div>
+<% elsif @entry.stale? %>
+  <div class="alert alert-warning">Ce relevé est ancien : la tâche planifiée (rake supervision:refresh_overview) tourne-t-elle ?</div>
+<% end %>

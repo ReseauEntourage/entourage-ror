@@ -2,9 +2,7 @@
   <%= render 'admin/supervision/nav' %>
   <%= sv_header 'Temps de réponse', @report, intro: "Durée de chaque requête de l'API et du back-office, mesurée par l'application elle-même (compteurs dans Redis, sans URL ni donnée personnelle). Les percentiles sont des bornes hautes : « p95 ≤ 300 ms » signifie que 95 % des requêtes ont pris au plus 300 ms. La mesure n'existe que depuis la mise en service de cette page." %>
 
-  <% if @error %>
-    <div class="alert alert-danger"><%= @error %></div>
-  <% else %>
+  <% if @report %>
     <% unless @report.enabled %><div class="alert alert-warning">DISABLE_REQUEST_TIMINGS est actif : plus aucune requête n'est mesurée.</div><% end %>
 
     <h3>24 dernières heures</h3>

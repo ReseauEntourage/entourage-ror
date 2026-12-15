@@ -43,12 +43,55 @@ describe Admin::SupervisionController do
     end
 
     it 'shows an analysis that failed, instead of a server error' do
-      allow(Supervision::SmsDashboard).to receive(:call).and_raise(Supervision::Error, 'analyse abandonnée : une requête a dépassé 8s')
+      allow(Supervision::SmsDashboard).to receive(:call).and_raise(Supervision::Error, 'analyse abandonnée : une requête a dépassé 30s')
 
       get :sms
 
       expect(response).to have_http_status(:ok)
-      expect(response.body).to include('analyse abandonnée')
+      expect(response.body).to include('Le dernier calcul', 'analyse abandonnée')
+    end
+
+    describe 'the snapshots' do
+      it 'shows a page from its snapshot, without computing anything' do
+        Supervision::Snapshot.compute(:sms)
+        expect(Supervision::SmsDashboard).not_to receive(:call)
+
+        get :sms
+
+        expect(response.body).to include('Relevé du', 'toutes les heures', 'Recalculer')
+        expect(response.body).not_to include('window.location.reload')
+      end
+
+      context 'when the computation has not run yet' do
+        around { |example| Sidekiq::Testing.fake! { example.run } }
+
+        before { SupervisionRefreshJob.clear }
+
+        it 'asks for it, says so and reloads until it is there' do
+          get :push
+
+          expect(response).to have_http_status(:ok)
+          expect(SupervisionRefreshJob.jobs.map { |job| job['args'] }).to eq [['push']]
+          expect(response.body).to include('Pas encore de relevé', 'Calcul en cours', 'window.location.reload')
+        end
+
+        it 'says when the workers do not run it' do
+          $redis.set(format(Supervision::Snapshot::PENDING_KEY, :push), 5.minutes.ago.to_i)
+
+          get :push
+
+          expect(response.body).to include("n'a toujours pas tourné", 'Sidekiq')
+          expect(response.body).not_to include('window.location.reload')
+        end
+
+        it 'asks for every missing analysis from the synthesis, which shows at once' do
+          get :overview
+
+          expect(response).to have_http_status(:ok)
+          expect(SupervisionRefreshJob.jobs.size).to eq Supervision::Snapshot.keys.size
+          expect(response.body).to include('Pas encore de relevé', 'calcul en cours', 'window.location.reload')
+        end
+      end
     end
 
     describe 'overview' do
@@ -74,23 +117,34 @@ describe Admin::SupervisionController do
         expect(response.body).to include('Rien à signaler')
       end
 
-      it 'lists the sources that could not be analyzed' do
-        source = Supervision::Overview::Source.new(key: :emails, title: 'Emails', path: '/x', status: :missing, message: 'Aucun relevé', ms: 1)
+      it 'lists the snapshots, with their time, duration and state' do
+        sources = [
+          Supervision::Overview::Source.new(key: :emails, title: 'Emails', path: '/x', status: :missing, message: 'Aucun relevé', cadence: 'une fois par jour'),
+          Supervision::Overview::Source.new(key: :sms, title: 'SMS', path: '/y', status: :stale, computed_at: 5.hours.ago, ms: 1234, cadence: 'toutes les heures')
+        ]
         allow(Supervision::Overview).to receive(:call).and_return(
-          Supervision::Overview::Result.new(issues: [], sources: [source], fetched_at: Time.zone.now)
+          Supervision::Overview::Result.new(issues: [], sources: sources, fetched_at: Time.zone.now)
         )
 
         get :overview
 
-        expect(response.body).to include('Sources non analysées', 'Aucun relevé')
+        expect(response.body).to include('Relevés', 'absent', 'Aucun relevé', 'ancien', '1.2 s', 'toutes les heures')
       end
 
-      it 'recomputes on demand, then shows the page' do
-        expect(Supervision::Overview).to receive(:call).with(refresh: true)
+      it 'asks for every analysis on demand, then shows the synthesis' do
+        Supervision::Snapshot.keys.each { |key| expect(Supervision::Snapshot).to receive(:request).with(key) }
 
-        post :refresh_overview
+        post :refresh
 
         expect(response).to redirect_to(admin_supervision_overview_path)
+      end
+
+      it 'asks for one analysis on demand, then shows its page' do
+        expect(Supervision::Snapshot).to receive(:request).with(:database).once
+
+        post :refresh, params: { source: 'database' }
+
+        expect(response).to redirect_to(admin_supervision_database_path)
       end
     end
 

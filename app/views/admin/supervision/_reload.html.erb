@@ -1,0 +1,15 @@
+<%# Reloads the page while a computation asked for is running; says so when it has not started (locals: since, the times it was asked for) %>
+<% late, running = since.partition { |time| time < Supervision::Snapshot::PENDING_LATE.ago } %>
+<% if late.any? %>
+  <div class="alert alert-warning">
+    Un calcul demandé à <%= l late.min, format: '%H:%M' %> n'a toujours pas tourné : les workers Sidekiq (file « default ») sont-ils démarrés ?
+    La tâche planifiée le fera sinon à son prochain passage.
+  </div>
+<% elsif running.any? %>
+  <script>
+    (function () {
+      var path = window.location.pathname + window.location.search;
+      setTimeout(function () { if (window.location.pathname + window.location.search === path) { window.location.reload(); } }, 5000);
+    })();
+  </script>
+<% end %>

@@ -3,25 +3,25 @@ module Supervision
   # indicators that are yellow (warning) or red (error) on the other pages, so that one
   # look tells where to intervene (Admin::SupervisionController#overview).
   #
-  # Every source is asked in turn, and a source that can not be analyzed is itself an
-  # issue (a missing analysis must never look like "nothing to report"). The thresholds
-  # stay in each dashboard: this class only reads their states and words them.
-  #
-  # The whole is kept in Redis for CACHE_TTL, shared by the web dynos and by the task that
-  # recomputes it (lib/tasks/supervision.rake): the page is cheap to open whatever the
-  # state of the database, and one computation (about the sum of the pages' costs) is paid
-  # per CACHE_TTL at most. The indicators are meant to be read "now": a daily snapshot, as
-  # for the emails (whose source is a slow external API), would show a problem that is
-  # solved, or hide one that appeared, for hours.
+  # It computes nothing: it reads the snapshots of the analyses (Supervision::Snapshot,
+  # computed in the background), the daily snapshot of the emails and the response times
+  # (Redis only). It is cheap whatever the state of the database, and rebuilt at each
+  # opening. A source that has no snapshot yet, whose snapshot is too old, or whose last
+  # computation failed is itself an issue: a missing analysis must never look like
+  # "nothing to report". The thresholds stay in each dashboard: this class only reads
+  # their states and words them.
   class Overview
-    CACHE_TTL = 5.minutes
-    # kept twice as long, so that a late task does not leave the page empty
-    CACHE_KEY = 'supervision:overview:snapshot:v1'.freeze
     RANK = { error: 2, warning: 1 }.freeze
+    FAILED_LABEL = 'Analyse impossible'.freeze
+    MISSING_LABEL = 'Pas encore de relevé'.freeze
+    STALE_LABEL = 'Relevé ancien'.freeze
 
     Issue = Struct.new(:source, :state, :label, :detail, :path, keyword_init: true)
-    # state: :analyzed, :failed (the analysis raised) or :missing (nothing to read yet)
-    Source = Struct.new(:key, :title, :path, :status, :message, :ms, keyword_init: true)
+    # status: :analyzed, :stale (too old to be trusted), :failed (the last computation
+    # failed) or :missing (nothing to read yet). computed_at and ms: when the snapshot was
+    # computed and how long it took. cadence: how often it is recomputed (nil: read live).
+    # pending_since: a computation is asked for, since then.
+    Source = Struct.new(:key, :title, :path, :status, :message, :ms, :computed_at, :cadence, :pending_since, keyword_init: true)
     Result = Struct.new(:issues, :sources, :fetched_at, keyword_init: true) do
       def errors
         issues.count { |issue| issue.state == :error }
@@ -31,87 +31,119 @@ module Supervision
         issues.count { |issue| issue.state == :warning }
       end
 
-      def to_json(*)
-        { fetched_at: fetched_at, issues: issues.map(&:to_h), sources: sources.map(&:to_h) }.to_json
-      end
-
-      def self.from_json(json)
-        data = JSON.parse(json)
-
-        new(
-          fetched_at: Time.zone.parse(data.fetch('fetched_at')),
-          issues: data.fetch('issues').map { |h| Issue.new(**h.symbolize_keys.merge(state: h['state'].to_sym)) },
-          sources: data.fetch('sources').map { |h| Source.new(**h.symbolize_keys.merge(key: h['key'].to_sym, status: h['status'].to_sym)) }
-        )
+      def pending_since
+        sources.filter_map(&:pending_since)
       end
     end
 
-    # [key, title, path helper, the dashboard (nil: read from a snapshot), the method that words its issues]
+    # [key, title, path helper, the method that words its issues]
     SOURCES = [
-      [:emails, 'Emails', :admin_super_admin_emails_path, nil, :emails_issues],
-      [:sms, 'SMS', :admin_supervision_sms_path, SmsDashboard, :sms_issues],
-      [:push, 'Push', :admin_supervision_push_path, PushDashboard, :push_issues],
-      [:openai, 'OpenAI', :admin_supervision_openai_path, OpenaiDashboard, :openai_issues],
-      [:translations, 'Traductions', :admin_supervision_translations_path, TranslationsDashboard, :translations_issues],
-      [:salesforce, 'Salesforce', :admin_supervision_salesforce_path, SalesforceDashboard, :salesforce_issues],
-      [:activity, 'Activité', :admin_supervision_activity_path, ActivityDashboard, :activity_issues],
-      [:requests, 'Temps de réponse', :admin_supervision_requests_path, RequestsDashboard, :requests_issues],
-      [:database, 'Base de données', :admin_supervision_database_path, DatabaseDashboard, :database_issues]
+      [:emails, 'Emails', :admin_super_admin_emails_path, :emails_issues],
+      [:sms, 'SMS', :admin_supervision_sms_path, :sms_issues],
+      [:push, 'Push', :admin_supervision_push_path, :push_issues],
+      [:openai, 'OpenAI', :admin_supervision_openai_path, :openai_issues],
+      [:translations, 'Traductions', :admin_supervision_translations_path, :translations_issues],
+      [:salesforce, 'Salesforce', :admin_supervision_salesforce_path, :salesforce_issues],
+      [:activity, 'Activité', :admin_supervision_activity_path, :activity_issues],
+      [:requests, 'Temps de réponse', :admin_supervision_requests_path, :requests_issues],
+      [:database, 'Base de données', :admin_supervision_database_path, :database_issues]
     ].freeze
 
-    # The snapshot of the last computation, recomputed (and stored) when missing, older
-    # than CACHE_TTL, or when a refresh is requested.
-    def self.call(refresh: false)
-      snapshot = refresh ? nil : read_snapshot
-      return snapshot if snapshot && snapshot.fetched_at > CACHE_TTL.ago
-
-      new.call.tap { |result| write_snapshot(result) }
+    # request: ask for the computation of the snapshots that are missing or due (when the
+    # page is opened; the scheduled task computes them itself before).
+    def self.call(now: Time.zone.now, request: false)
+      new(now, request: request).call
     end
 
-    # What is stored, however old (nil when there is nothing).
-    def self.read_snapshot
-      json = $redis.get(CACHE_KEY)
-      json && Result.from_json(json)
-    rescue Redis::BaseError, JSON::ParserError, ArgumentError, KeyError => e
-      Rails.logger.warn "type=supervision_overview.read_snapshot_failed error=#{e.class}"
-      nil
-    end
-
-    def self.write_snapshot(result)
-      $redis.set(CACHE_KEY, result.to_json, ex: (CACHE_TTL * 2).to_i)
-    rescue Redis::BaseError => e
-      Rails.logger.warn "type=supervision_overview.write_snapshot_failed error=#{e.class}"
+    def initialize(now, request: false)
+      @now = now
+      @request = request
     end
 
     def call
       issues = []
-      sources = SOURCES.map do |key, title, path_helper, dashboard, words|
+      sources = SOURCES.map do |key, title, path_helper, words|
         path = routes.public_send(path_helper)
-        started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-        source = Source.new(key: key, title: title, path: path, status: :analyzed)
+        source, result = read(key)
+        source.key = key
+        source.title = title
+        source.path = path
 
-        begin
-          result = dashboard ? dashboard.call : emails_snapshot
-          if result
-            issues.concat(send(words, result).map { |issue| issue.tap { |i| i.source = title; i.path = path } })
-          else
-            source.status = :missing
-            source.message = "Aucun relevé : ouvrir la page pour le calculer."
-          end
-        rescue StandardError => e
-          Rails.logger.warn "type=supervision_overview.source_failed source=#{key} error=#{e.class}"
-          source.status = :failed
-          source.message = e.is_a?(Supervision::Error) ? e.message : "analyse impossible (#{e.class})"
-          issues << Issue.new(source: title, state: :warning, label: 'Analyse impossible', detail: source.message, path: path)
-        end
+        issues.concat(source_issues(source, result, words).map { |issue| issue.tap { |i| i.source = title; i.path = path } })
 
-        source.tap { |s| s.ms = ((Process.clock_gettime(Process::CLOCK_MONOTONIC) - started) * 1000).round }
+        source
       end
 
-      Result.new(issues: issues.sort_by.with_index { |issue, index| [-RANK.fetch(issue.state), index] }, sources: sources, fetched_at: Time.zone.now)
+      Result.new(issues: issues.sort_by.with_index { |issue, index| [-RANK.fetch(issue.state), index] }, sources: sources, fetched_at: @now)
     end
 
     private
+
+    # [Source (without key, title, path), the result to word (nil: none)]
+    def read(key)
+      case key
+      when :emails then read_emails
+      when :requests then read_live { RequestsDashboard.call(now: @now) }
+      else read_snapshot(key)
+      end
+    end
+
+    # The emails are read from their daily snapshot: asking Mailjet here would make the
+    # overview as slow as its API.
+    def read_emails
+      daily = Snapshot::CADENCES.fetch(:daily)
+      result = MailjetDashboardService.read_snapshot
+      return [Source.new(status: :missing, message: 'aucun relevé : la tâche quotidienne rake mailjet_dashboard:refresh_dashboard ne l’a pas calculé', cadence: daily[:label]), nil] unless result
+
+      [Source.new(status: daily[:stale].call(result.fetched_at, @now) ? :stale : :analyzed, computed_at: result.fetched_at, cadence: daily[:label]), result]
+    end
+
+    # Read when the page is opened: Redis only.
+    def read_live
+      started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      result = yield
+      [Source.new(status: :analyzed, computed_at: @now, ms: ((Process.clock_gettime(Process::CLOCK_MONOTONIC) - started) * 1000).round), result]
+    rescue StandardError => e
+      Rails.logger.warn "type=supervision_overview.source_failed error=#{e.class}"
+      [Source.new(status: :failed, message: e.is_a?(Supervision::Error) ? e.message : "analyse impossible (#{e.class})"), nil]
+    end
+
+    def read_snapshot(key)
+      entry = @request ? Snapshot.fetch(key, now: @now) : Snapshot.read(key)
+      source = Source.new(computed_at: entry.computed_at, ms: entry.ms, cadence: entry.cadence[:label], pending_since: entry.pending_since)
+
+      if entry.failed?
+        source.status = :failed
+        source.message = entry.error
+        [source, nil]
+      elsif entry.result.nil?
+        source.status = :missing
+        source.message = entry.pending? ? 'calcul en cours' : 'aucun relevé, la tâche planifiée ne l’a pas encore calculé'
+        [source, nil]
+      else
+        source.status = entry.stale?(@now) ? :stale : :analyzed
+        [source, entry.result]
+      end
+    end
+
+    # The issues of a source: what it says, or why it can not say anything.
+    def source_issues(source, result, words)
+      case source.status
+      when :failed
+        [issue(:warning, FAILED_LABEL, source.message)]
+      when :missing
+        [issue(:warning, MISSING_LABEL, source.message)]
+      when :stale
+        [issue(:warning, STALE_LABEL, "relevé du #{helpers.sv_time(source.computed_at)}, attendu #{source.cadence} : la tâche planifiée tourne-t-elle ?"), *send(words, result)]
+      else
+        send(words, result)
+      end
+    rescue StandardError => e
+      Rails.logger.warn "type=supervision_overview.source_failed source=#{source.key} error=#{e.class}"
+      source.status = :failed
+      source.message = "analyse impossible (#{e.class})"
+      [issue(:warning, FAILED_LABEL, source.message)]
+    end
 
     def routes
       Rails.application.routes.url_helpers
@@ -127,12 +159,6 @@ module Supervision
 
     def actionable?(state)
       RANK.key?(state)
-    end
-
-    # The emails are read from their daily snapshot: asking Mailjet here would make the
-    # overview as slow as its API.
-    def emails_snapshot
-      MailjetDashboardService.read_snapshot
     end
 
     # Only the campaigns of the registry: one that is not (MailCampaigns) is listed on the emails
