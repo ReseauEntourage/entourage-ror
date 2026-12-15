@@ -59,8 +59,22 @@ module SalesforceServices
       CampaignMemberPerson.new(user).find_or_initialize_fields
     end
 
+    # The outing's Campaign, found by OutingId__c. An outing never synchronized gets one. An outing
+    # already linked (salesforce_id) to a Campaign without OutingId__c uses it; when that Campaign
+    # no longer exists, the CRM deleted it: it is not created again.
     def find_or_initialize_campaign_id
-      campaign_id || campaign_id!
+      return campaign_id if campaign_id
+      return campaign_id! unless outing.salesforce_id.present?
+      return unless linked = linked_campaign
+
+      # the Campaign of another outing: a copy kept the salesforce_id of its original
+      return campaign_id! if linked["OutingId__c"].present? && linked["OutingId__c"].to_i != outing.id
+
+      linked["Id"]
+    end
+
+    def linked_campaign
+      client.query("select Id, OutingId__c from Campaign where Id = '#{outing.salesforce_id}'").first
     end
 
     # links the registration to the person's existing CampaignMember. Its status changes from an

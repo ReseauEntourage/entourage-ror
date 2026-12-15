@@ -92,6 +92,68 @@ describe SalesforceServices::JoinRequest do
     end
   end
 
+  describe "#upsert campaign" do
+    let(:outing) { create(:outing, salesforce_id: linked_salesforce_id) }
+    let(:linked_salesforce_id) { nil }
+    let(:join_request) { create(:join_request, joinable: outing) }
+    let(:service) { described_class.new(join_request) }
+    let(:client) { double("client") }
+
+    before do
+      SalesforceServices::Contact.any_instance.stub(:find_id) { "contact-id" }
+      SalesforceServices::Outing.any_instance.stub(:find_id) { campaign_by_outing_id }
+      SalesforceServices::Outing.any_instance.stub(:upsert) { "created-campaign-id" }
+      service.stub(:client) { client }
+      allow(client).to receive(:query) { linked_campaign ? [linked_campaign] : [] }
+      service.stub(:upsert_from_fields) { |fields| fields }
+    end
+
+    subject { service.upsert }
+
+    context "found by OutingId__c" do
+      let(:campaign_by_outing_id) { "campaign-id" }
+      let(:linked_campaign) { nil }
+
+      it { expect(subject["CampaignId"]).to eq("campaign-id") }
+    end
+
+    context "outing never synchronized" do
+      let(:campaign_by_outing_id) { nil }
+      let(:linked_campaign) { nil }
+
+      it { expect(subject["CampaignId"]).to eq("created-campaign-id") }
+    end
+
+    context "outing linked to a Campaign without OutingId__c" do
+      let(:campaign_by_outing_id) { nil }
+      let(:linked_campaign) { { "Id" => "linked-campaign-id", "OutingId__c" => nil } }
+      let(:linked_salesforce_id) { "linked-campaign-id" }
+
+      it { expect(subject["CampaignId"]).to eq("linked-campaign-id") }
+    end
+
+    context "outing linked to a Campaign the CRM deleted" do
+      let(:campaign_by_outing_id) { nil }
+      let(:linked_campaign) { nil }
+      let(:linked_salesforce_id) { "deleted-campaign-id" }
+
+      it { expect(subject).to be_nil }
+
+      it "does not create it again" do
+        expect_any_instance_of(SalesforceServices::Outing).not_to receive(:upsert)
+        subject
+      end
+    end
+
+    context "outing linked to the Campaign of another outing (copy)" do
+      let(:campaign_by_outing_id) { nil }
+      let(:linked_campaign) { { "Id" => "original-campaign-id", "OutingId__c" => (outing.id + 1).to_f } }
+      let(:linked_salesforce_id) { "original-campaign-id" }
+
+      it { expect(subject["CampaignId"]).to eq("created-campaign-id") }
+    end
+  end
+
   describe "#upsert when the person is already a member of the campaign" do
     let(:join_request) { create(:join_request, joinable: create(:outing)) }
     let(:service) { described_class.new(join_request) }

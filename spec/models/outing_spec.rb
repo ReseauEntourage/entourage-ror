@@ -39,6 +39,17 @@ RSpec.describe Outing, type: :model do
     it { expect(result.interest_list).to eq(['sport']) }
     it { expect(result.taggings.map(&:id)).not_to eq(outing.taggings.map(&:id)) }
     it { expect(result.taggings.map(&:tag_id)).to match_array(outing.taggings.map(&:tag_id)) }
+
+    context "without recurrence" do
+      let(:original) { FactoryBot.create(:outing, :outing_class, salesforce_id: "original-campaign") }
+      let(:copy) { original.dup }
+
+      before { copy.save! }
+
+      it { expect(Outing.find(copy.id).salesforce_id).to be_nil }
+      it { expect(original.salesforce_id).to eq("original-campaign") }
+      it { expect(original.reload.salesforce_id).to eq("original-campaign") }
+    end
   end
 
   describe 'generate_initial_recurrences' do
