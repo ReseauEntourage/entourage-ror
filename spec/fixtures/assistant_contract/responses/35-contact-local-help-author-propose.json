@@ -1,0 +1,9 @@
+{
+  "status": 200,
+  "headers": {},
+  "body": {
+    "id": "<help-request-id>",
+    "title": "Besoin de courses",
+    "category": "services"
+  }
+}
