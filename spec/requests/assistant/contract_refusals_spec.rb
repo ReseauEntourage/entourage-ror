@@ -70,6 +70,55 @@ describe 'Assistant contract: refusals and special answers', type: :request do
     check_snapshot 'refusal-recipient-unavailable', aliases: aliases.merge(member.uuid => '<member-uuid>')
   end
 
+  describe 'a message to the author of a request of help' do
+    let(:author) { create :public_user, first_name: 'Sam', last_name: 'Durand' }
+    let!(:help_request) { create :solicitation, user: author, title: 'Besoin de courses', latitude: 48.851, longitude: 2.351 }
+
+    def contact id
+      send_as_assistant(:post, "/api/v1/assistant/help_requests/#{id}/messages", token: user.token, body: { message: 'Bonjour' }, key: key)
+    end
+
+    def help_aliases
+      aliases.merge(help_request.uuid_v2 => '<help-request-id>', author.uuid => '<author-uuid>')
+    end
+
+    it '400 CANNOT_CONTACT_OWN_REQUEST: the request of the user' do
+      own = create :solicitation, user: user, latitude: 48.851, longitude: 2.351
+
+      contact(own.uuid_v2)
+
+      expect([response.status, code]).to eq([400, 'CANNOT_CONTACT_OWN_REQUEST'])
+      check_snapshot 'refusal-help-request-own', aliases: aliases.merge(own.uuid_v2 => '<help-request-id>')
+    end
+
+    it '404 NOT_FOUND: a request that is no longer visible' do
+      help_request.update_columns(status: 'closed')
+
+      contact(help_request.uuid_v2)
+
+      expect([response.status, code]).to eq([404, 'NOT_FOUND'])
+      check_snapshot 'refusal-help-request-not-found', aliases: help_aliases
+    end
+
+    it '404 RECIPIENT_UNAVAILABLE: an author who blocked the user, without saying why' do
+      UserBlockedUser.create!(user_id: author.id, blocked_user_id: user.id)
+
+      contact(help_request.uuid_v2)
+
+      expect([response.status, code]).to eq([404, 'RECIPIENT_UNAVAILABLE'])
+      check_snapshot 'refusal-help-request-recipient-unavailable', aliases: help_aliases
+    end
+
+    it '404 NOT_FOUND on a read: a request that is no longer visible' do
+      help_request.update_columns(status: 'closed')
+
+      send_as_assistant(:get, "/api/v1/assistant/help_requests/#{help_request.uuid_v2}", token: user.token)
+
+      expect([response.status, code]).to eq([404, 'NOT_FOUND'])
+      check_snapshot 'refusal-help-request-read-not-found', aliases: help_aliases
+    end
+  end
+
   it '403 NOT_A_MEMBER: a message in the discussion of an outing the user is not registered to' do
     send_as_assistant(:post, "/api/v1/assistant/outings/#{outing.uuid_v2}/discussion_messages", token: user.token, body: { message: 'Bonjour' }, key: key)
 

@@ -209,6 +209,7 @@ Each answer is built by a presenter with a closed list of fields (`app/services/
 | `outings/:id/participants` | `count` and `people[{ id, displayName, roles }]`: what the app shows to a member |
 | `outings/:id/participation` | `{ registered, attended }`; 404 when the outing is unknown or hidden from the user |
 | `help_requests`, `help_offers` | search: `city`, `category`. `items[{ id, title, category }]`, never the text nor the author |
+| `help_requests/:id` | one visible request of help: `{ id, title, category }`, never the text nor the author. 404 `NOT_FOUND` when it is unknown, closed, pending, or the id of an offer. The assistant reads it to show the title in the preview of a message |
 | `help_categories` | the categories of help of the app |
 | `groups/:id` | `{ id, name }` |
 
@@ -222,12 +223,13 @@ An action needs an `Idempotency-Key` header (the id of the preview that the pers
 | `outings` | `title`, `description`, `startsAt`, `endsAt` (ISO 8601), `place` (text), `reservedFemale` | creates an outing. `place` is geocoded (`400 PLACE_NOT_FOUND`) |
 | `help_requests`, `help_offers` | `title`, `category`, `description`, `recipientConsentObtained` (requests) | publishes from the address of the user. A request without consent is `suspended` (moderation), as in the app |
 | `members/:id/messages` | `message` | first message to a member, in their private conversation |
+| `help_requests/:id/messages` | `message` | message to the author of a visible request of help, in their private conversation, as the Contact button of the app. The assistant never gets the author: the answer is `{ messageId }` only. Not a first message of the follow-up (type `help_request.contact`). 400 `CANNOT_CONTACT_OWN_REQUEST`, 404 `NOT_FOUND` (request), 404 `RECIPIENT_UNAVAILABLE` (author blocked either way, deleted or anonymized: no reason given) |
 | `outings/:id/organizer_messages` | `message` | message to the organizer |
 | `outings/:id/discussion_messages` | `message` | message in the discussion of an outing the user is registered to (403 `NOT_A_MEMBER`) |
 | `groups/:id/join_requests` | | joins a group (immediate in the app) |
 | `alerts` | `audience` (`referent`, `team`), `message`, `kind` (`safety_signal`, `negative_feedback`, `handover`) | message to the team on Slack (`SLACK_SIGNAL`). `referent` names the dedicated contact when there is one that Slack can mention. Default kind: `handover` for the referent, `safety_signal` for the team. `status: not_delivered` when Slack fails |
 
-Errors are `{ "error": { "code": ..., "message": ..., "reasons": ... } }`: `INVALID_API_KEY` (401), `INVALID_TOKEN` (401), `ANONYMOUS_ACCOUNT` (403), `NOT_A_MEMBER` (403), `ACTIONS_DISABLED` (503), `IDEMPOTENCY_KEY_REQUIRED` (400), `IDEMPOTENCY_KEY_REUSED` (422), `ACTION_IN_PROGRESS` (409), `ACTION_EXPIRED` (410), `INVALID_PARAMS` (400), `PLACE_NOT_FOUND` (400 on an action, 404 on a read), `NOT_FOUND` (404), `NOT_REGISTERED` (404), `RECIPIENT_UNAVAILABLE` (404), `CANNOT_JOIN`, `CANNOT_LEAVE`, `CANNOT_PUBLISH`, `CANNOT_SEND` (400, with the reasons of the app) and `ACTION_FAILED` (500). The assistant reads the `code`: it retries twice with the same key on 409 `ACTION_IN_PROGRESS`, 429, 5xx and network errors, never on `ACTIONS_DISABLED` nor `ACTION_FAILED`.
+Errors are `{ "error": { "code": ..., "message": ..., "reasons": ... } }`: `INVALID_API_KEY` (401), `INVALID_TOKEN` (401), `ANONYMOUS_ACCOUNT` (403), `NOT_A_MEMBER` (403), `ACTIONS_DISABLED` (503), `IDEMPOTENCY_KEY_REQUIRED` (400), `IDEMPOTENCY_KEY_REUSED` (422), `ACTION_IN_PROGRESS` (409), `ACTION_EXPIRED` (410), `INVALID_PARAMS` (400), `CANNOT_CONTACT_OWN_REQUEST` (400), `PLACE_NOT_FOUND` (400 on an action, 404 on a read), `NOT_FOUND` (404), `NOT_REGISTERED` (404), `RECIPIENT_UNAVAILABLE` (404), `CANNOT_JOIN`, `CANNOT_LEAVE`, `CANNOT_PUBLISH`, `CANNOT_SEND` (400, with the reasons of the app) and `ACTION_FAILED` (500). The assistant reads the `code`: it retries twice with the same key on 409 `ACTION_IN_PROGRESS`, 429, 5xx and network errors, never on `ACTIONS_DISABLED` nor `ACTION_FAILED`.
 
 Each action is a row of `assistant_actions` (user, key, type, digest of the request, status, result, subject): the team finds from it what the assistant did, and the other members see no difference. The result only holds identifiers and statuses, never a text. The rows are deleted with the account.
 

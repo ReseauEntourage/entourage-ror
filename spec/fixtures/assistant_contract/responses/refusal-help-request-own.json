@@ -1,0 +1,10 @@
+{
+  "status": 400,
+  "headers": {},
+  "body": {
+    "error": {
+      "code": "CANNOT_CONTACT_OWN_REQUEST",
+      "message": "The user cannot contact the author of their own request."
+    }
+  }
+}
