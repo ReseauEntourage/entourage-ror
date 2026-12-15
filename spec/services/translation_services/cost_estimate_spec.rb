@@ -5,6 +5,9 @@ describe TranslationServices::CostEstimate do
   let(:in_november) { Time.zone.local(2026, 11, 10, 12) }
   let(:author) { create(:public_user, lang: 'fr') }
 
+  # the languages a text is translated into: all of the app but the one of the author (French)
+  let(:targets) { Translation::LANGUAGES.size - 1 }
+
   def estimate
     described_class.call(months: 1, now: now)
   end
@@ -16,13 +19,13 @@ describe TranslationServices::CostEstimate do
   it 'counts the characters of the texts times the number of target languages' do
     outing = create(:outing, user: author, title: 'Foo', description: '<p>Bar</p>', created_at: in_november)
 
-    expect(line(estimate, 'Entourage/outing')).to have_attributes(records: 1, characters: 6, billed: 6 * 5)
+    expect(line(estimate, 'Entourage/outing')).to have_attributes(records: 1, characters: 6, billed: 6 * targets)
   end
 
-  it 'translates an author whose language is not supported into the 8 languages' do
+  it 'translates an author whose language is not supported into all the languages' do
     create(:outing, user: create(:public_user, lang: 'pt'), title: 'Foo', description: 'Bar', created_at: in_november)
 
-    expect(line(estimate, 'Entourage/outing')).to have_attributes(characters: 6, billed: 6 * 6)
+    expect(line(estimate, 'Entourage/outing')).to have_attributes(characters: 6, billed: 6 * Translation::LANGUAGES.size)
   end
 
   it 'separates the private conversations from the group messages, and leaves them out of the scenarios' do
@@ -34,8 +37,8 @@ describe TranslationServices::CostEstimate do
     expect(line(result, 'ChatMessage/Entourage/conversation', 'text')).to have_attributes(characters: 6)
     expect(line(result, 'ChatMessage/Neighborhood', 'text')).to have_attributes(characters: 5)
     scenarios = result[:scenarios]
-    expect(scenarios.values.first[:monthly_billed]).to eq [(6 + 5) * 5]
-    expect(scenarios['sans les conversations privées'][:monthly_billed]).to eq [5 * 5]
+    expect(scenarios.values.first[:monthly_billed]).to eq [(6 + 5) * targets]
+    expect(scenarios['sans les conversations privées'][:monthly_billed]).to eq [5 * targets]
   end
 
   it 'counts a private conversation only for the language of the other participant, when it differs' do

@@ -1,7 +1,8 @@
 class Translation < ApplicationRecord
   DEFAULT_LANG = :fr
-  # :de and :uk are left out for now (temporarily): put them back to translate into them again
-  LANGUAGES = [:fr, :en, :es, :pl, :ro, :ar]
+  # :de, :uk, :pl and :ro are left out for now (temporarily): almost nobody reads them (a handful of users in the last
+  # months), put them back to translate into them again. Their columns and what is already stored stay readable.
+  LANGUAGES = [:fr, :en, :es, :ar]
 
   belongs_to :instance, polymorphic: true
 

@@ -150,9 +150,9 @@ module Translatable
 
   def field_to_lang field, lang
     return self[field] unless translation
-    return self[field] unless t = translation.send(lang)
 
-    Translation.text_presence(t[field]) || self[field]
+    # reads the column of any language, also of those that are no longer translated into (what is stored stays)
+    Translation.text_presence(translation.translate(field: field, lang: lang)) || self[field]
   end
 
   def completed_translations
