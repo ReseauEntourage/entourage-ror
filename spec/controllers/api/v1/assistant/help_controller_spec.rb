@@ -96,6 +96,81 @@ describe Api::V1::Assistant::HelpRequestsController, type: :controller do
   end
 end
 
+# One request of help, to give the assistant its title before it writes to its author.
+describe Api::V1::Assistant::HelpRequestsController, '#read', type: :controller do
+  let(:user) { create :public_user, token: 'user-secret-token' }
+  let(:author) { create :public_user, first_name: 'Sam', last_name: 'Durand', phone: '+33612345678' }
+  let!(:help_request) do
+    create :solicitation, user: author, title: 'Besoin de courses', description: 'Une fois par semaine',
+                          latitude: 48.851, longitude: 2.351, section_list: ['services']
+  end
+
+  def body
+    JSON.parse(response.body)
+  end
+
+  def call_route(key:, token:, params: {})
+    @controller = described_class.new
+    request.headers['X-API-KEY'] = key if key
+    request.headers['Authorization'] = "Bearer #{token}" if token
+    get :read, params: { id: help_request.uuid_v2 }.merge(params)
+  end
+
+  it_behaves_like 'an assistant read'
+
+  it 'is routed to GET /api/v1/assistant/help_requests/:id' do
+    expect(get: '/api/v1/assistant/help_requests/abc').to route_to('api/v1/assistant/help_requests#read', id: 'abc')
+  end
+
+  context 'when it runs' do
+    before do
+      allow(ENV).to receive(:[]).and_call_original
+      allow(ENV).to receive(:[]).with('ASSISTANT_API_KEY').and_return('assistant-secret-key')
+    end
+
+    def read(params = {})
+      call_route(key: 'assistant-secret-key', token: user.token, params: params)
+    end
+
+    it 'returns the identifier, the title and the category only: no text, no author' do
+      read
+
+      expect(response.status).to eq(200)
+      expect(body).to eq('id' => help_request.uuid_v2, 'title' => 'Besoin de courses', 'category' => 'services')
+      expect(response.body).not_to include('Une fois par semaine')
+      expect(response.body).not_to include(author.uuid)
+      expect(response.body).not_to include('Sam')
+      expect(response.body).not_to include(author.phone)
+    end
+
+    it 'finds the request by its numeric id too' do
+      read(id: help_request.id)
+
+      expect(body['id']).to eq(help_request.uuid_v2)
+    end
+
+    it 'answers 404 NOT_FOUND for a request that is no longer visible, closed or pending' do
+      %w[closed pending].each do |status|
+        help_request.update_columns(status: status)
+
+        read
+
+        expect([response.status, body.dig('error', 'code')]).to eq([404, 'NOT_FOUND'])
+      end
+    end
+
+    it 'answers 404 NOT_FOUND for an unknown id and for the id of an offer' do
+      offer = create :contribution, user: author, latitude: 48.851, longitude: 2.351
+
+      [offer.uuid_v2, 'unknown'].each do |id|
+        read(id: id)
+
+        expect([response.status, body.dig('error', 'code')]).to eq([404, 'NOT_FOUND'])
+      end
+    end
+  end
+end
+
 describe Api::V1::Assistant::HelpOffersController, type: :controller do
   let(:user) { create :public_user, token: 'user-secret-token' }
   let(:author) { create :public_user, first_name: 'Sam', last_name: 'Durand' }

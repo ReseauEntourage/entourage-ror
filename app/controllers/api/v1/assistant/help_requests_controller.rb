@@ -1,7 +1,7 @@
 module Api
   module V1
     module Assistant
-      # Requests for help close to a place.
+      # Requests for help close to a place, and one request by its id.
       class HelpRequestsController < BaseController
         LIMIT = 10
 
@@ -11,6 +11,14 @@ module Api
 
           records = finder_for(finder_params).find_all.limit(LIMIT).to_a
           render json: { items: records.map { |action| ::Assistant::Presenters::HelpItem.new(action).as_json } }
+        end
+
+        # One request that the app shows to a member: its id, title and category, never its author nor its text.
+        def read
+          action = ::Solicitation.active.find_by_id_or_uuid(params[:id].to_s)
+          return render_error(code: 'NOT_FOUND', message: 'Help request not found.', status: :not_found) if action.nil?
+
+          render json: ::Assistant::Presenters::HelpItem.new(action).as_json
         end
 
         private
