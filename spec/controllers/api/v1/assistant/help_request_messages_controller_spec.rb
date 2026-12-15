@@ -50,18 +50,27 @@ describe Api::V1::Assistant::HelpRequestMessagesController, type: :controller do
       expect(message.messageable.members.pluck(:id)).to match_array([user.id, author.id])
     end
 
-    it 'answers the identifier of the message only: nothing that leads back to the author' do
+    it 'answers the message id and whether it opened the conversation: nothing that leads back to the author' do
       deliver
 
-      expect(body.keys).to eq(['messageId'])
+      expect(body.keys).to match_array(%w[messageId firstMessage])
       expect(response.body).not_to include(author.uuid)
     end
 
-    it 'does not count as a first message of the follow-up' do
-      deliver
+    it 'counts as a first message of the follow-up once, when it opens the conversation' do
+      key = SecureRandom.uuid
 
+      deliver(key: key)
       expect(AssistantAction.last.action_type).to eq('help_request.contact')
-      expect(AssistantAction.first_messages_count(user)).to eq(0)
+      expect(body['firstMessage']).to eq(true)
+      expect(AssistantAction.first_messages_count(user)).to eq(1)
+
+      deliver(key: key)
+      expect(AssistantAction.first_messages_count(user)).to eq(1)
+
+      deliver(valid_params.merge(message: 'Un deuxième message'))
+      expect(body['firstMessage']).to eq(false)
+      expect(AssistantAction.first_messages_count(user)).to eq(1)
     end
 
     it 'sends the message once when the request is replayed' do
@@ -113,6 +122,24 @@ describe Api::V1::Assistant::HelpRequestMessagesController, type: :controller do
       deliver(valid_params.merge(message: ''))
 
       expect([response.status, body.dig('error', 'code')]).to eq([400, 'INVALID_PARAMS'])
+    end
+
+    it 'refuses a message that is not a text (an object or a list) and sends nothing' do
+      [{ text: 'Bonjour' }, ['Bonjour']].each do |not_a_text|
+        expect { deliver(valid_params.merge(message: not_a_text)) }.not_to change { ChatMessage.count }
+
+        expect([response.status, body.dig('error', 'code')]).to eq([400, 'INVALID_PARAMS'])
+      end
+    end
+
+    it 'refuses a user who left the private conversation with the author, whatever the route' do
+      conversation = ConversationService.build_conversation(participant_ids: [user.id, author.id], creator_id: user.id)
+      conversation.create_from_join_requests!
+      JoinRequest.where(joinable: conversation, user_id: user.id).update_all(status: 'cancelled')
+
+      expect { deliver }.not_to change { ChatMessage.count }
+
+      expect([response.status, body.dig('error', 'code')]).to eq([403, 'NOT_A_MEMBER'])
     end
   end
 end

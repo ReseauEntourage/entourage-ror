@@ -2,6 +2,7 @@
   "status": 201,
   "headers": {},
   "body": {
-    "messageId": "<message-id>"
+    "messageId": "<message-id>",
+    "firstMessage": true
   }
 }

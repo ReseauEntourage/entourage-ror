@@ -16,7 +16,7 @@ class AssistantAction < ApplicationRecord
   validates :status, inclusion: { in: STATUSES }
   validates :idempotency_key, uniqueness: { scope: :user_id }
 
-  FIRST_MESSAGE_TYPES = %w[member.first_message outing.notify_organizer].freeze
+  FIRST_MESSAGE_TYPES = %w[member.first_message outing.notify_organizer help_request.contact].freeze
 
   scope :succeeded, -> { where(status: SUCCEEDED) }
 
