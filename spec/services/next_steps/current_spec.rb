@@ -12,11 +12,6 @@ RSpec.describe NextSteps::Current do
     user.reload
   end
 
-  def welcome_journey_over!
-    user.update_columns(first_sign_in_at: 40.days.ago, created_at: 40.days.ago)
-    user.reload
-  end
-
   def current at: Time.zone.now
     described_class.new(user.reload, now: at)
   end
@@ -28,11 +23,8 @@ RSpec.describe NextSteps::Current do
 
   describe 'a single hero' do
     # Fixed dates (the 1st and the 8th of November, in Paris): the whole example,
-    # setup included, runs on the 1st. Otherwise the welcome journey, ended
-    # relatively to the real today, would no longer be over on the 1st.
+    # setup included, runs on the 1st.
     around { |example| travel_to(Time.zone.parse('2026-11-01 10:00 Europe/Paris')) { example.run } }
-
-    before { welcome_journey_over! }
 
     let!(:group) { create(:neighborhood, **nearby) }
 
@@ -66,8 +58,6 @@ RSpec.describe NextSteps::Current do
   end
 
   describe 'events' do
-    before { welcome_journey_over! }
-
     it 'keeps an event valid until it starts, then stops suggesting it even though the 7 days are not over' do
       starts_at = 2.days.from_now
       event = create(:outing, metadata: { starts_at: starts_at }, **nearby)
@@ -121,25 +111,63 @@ RSpec.describe NextSteps::Current do
     end
   end
 
+  # The apps show the welcome journey above the card (EN-9938): a new member
+  # gets a hero like anybody else, and keeps it when the journey ends.
   describe 'welcome journey' do
-    it 'returns no hero while the welcome journey is displayed, and stores nothing' do
-      create(:neighborhood, **nearby)
+    let!(:group) { create(:neighborhood, **nearby) }
 
-      expect(current.call).to be_nil
+    before do
+      user.update_columns(first_sign_in_at: Time.zone.now, created_at: Time.zone.now)
+      expect(Onboarding::Journey.new(user.reload).removed?).to be(false)
+    end
+
+    it 'chooses and stores a hero while the welcome journey is displayed' do
+      hero = current.call
+
+      expect(hero).to be_persisted
+      expect(hero).to have_attributes(kind: 'neighborhood', target_id: group.id, status: 'active')
+      expect(hero.expires_at).to be > 6.days.from_now
+    end
+
+    it 'returns the same hero once the welcome journey is removed' do
+      hero = current.call
+      user.hide_onboarding_journey!
+
+      expect(Onboarding::Journey.new(user.reload).removed?).to be(true)
+      expect(current(at: 1.day.from_now).call).to eq(hero)
+    end
+
+    it 'replaces an ignored hero during the welcome journey' do
+      create(:neighborhood, **nearby)
+      hero = current.call
+
+      replacement = current.ignore!(hero)
+
+      expect(hero.reload.status).to eq('ignored')
+      expect(replacement).to be_present
+      expect([replacement.kind, replacement.target_id]).not_to eq([hero.kind, hero.target_id])
+    end
+
+    it 'previews the hero the call would create' do
+      preview = current.preview
+
+      expect(preview.state).to eq('to_create')
+      expect(preview.next_step).to have_attributes(kind: 'neighborhood', target_id: group.id)
       expect(NextStep.count).to eq(0)
     end
 
-    it 'chooses a hero once the welcome journey is removed' do
-      create(:neighborhood, **nearby)
-      welcome_journey_over!
+    it 'sets the hero when the others are asked first, and leaves it out' do
+      create_list(:outing, 2, **nearby)
 
-      expect(current.call).to be_present
+      others = current.others
+      hero = NextStep.active.find_by(user_id: user.id)
+
+      expect(hero).to be_present
+      expect(others.map { |choice| choice.candidate.key }).not_to include([hero.kind, hero.target_type, hero.target_id])
     end
   end
 
   describe 'preview (back-office)' do
-    before { welcome_journey_over! }
-
     let!(:group) { create(:neighborhood, **nearby) }
 
     it 'returns the hero the call would create, without storing it' do
@@ -170,17 +198,9 @@ RSpec.describe NextSteps::Current do
       expect(hero.reload.status).to eq('active')
       expect(NextStep.count).to eq(1)
     end
-
-    it 'returns nothing during the welcome journey' do
-      user.update_columns(first_sign_in_at: Time.zone.now, created_at: Time.zone.now)
-
-      expect(current.preview).to have_attributes(state: 'welcome_journey', next_step: nil)
-    end
   end
 
   describe 'concurrent calls' do
-    before { welcome_journey_over! }
-
     it 'reads the hero of the call that won the race' do
       create(:neighborhood, **nearby)
       winner = create(:next_step, user: user)
@@ -195,8 +215,6 @@ RSpec.describe NextSteps::Current do
   # others together, and the others may be answered first. They must leave the
   # hero out whatever the order, so they set it themselves.
   describe 'others' do
-    before { welcome_journey_over! }
-
     def key_of hero
       [hero.kind, hero.target_type, hero.target_id]
     end
@@ -234,20 +252,9 @@ RSpec.describe NextSteps::Current do
       expect(hero).not_to eq(expired)
       expect(others.map { |choice| choice.candidate.key }).not_to include(key_of(hero))
     end
-
-    it 'sets nothing during the welcome journey' do
-      user.update_columns(first_sign_in_at: Time.zone.now, created_at: Time.zone.now)
-      create(:neighborhood, **nearby)
-
-      current.others
-
-      expect(NextStep.count).to eq(0)
-    end
   end
 
   describe 'ignore (5.2)' do
-    before { welcome_journey_over! }
-
     it 'replaces the hero, and keeps the ignored suggestion out of the hero and the others for 30 days' do
       create_list(:neighborhood, 2, **nearby)
       hero = current.call
@@ -266,8 +273,6 @@ RSpec.describe NextSteps::Current do
   end
 
   describe 'ignore a recurring event' do
-    before { welcome_journey_over! }
-
     it 'leaves out every date of the series, in the hero and in the others' do
       first = create(:outing, recurrency_identifier: 'serie-a', metadata: { starts_at: 3.days.from_now }, **nearby)
       later = create(:outing, recurrency_identifier: 'serie-a', metadata: { starts_at: 10.days.from_now }, **nearby)
@@ -289,8 +294,6 @@ RSpec.describe NextSteps::Current do
   end
 
   describe 'realisation (5.3, 5.4)' do
-    before { welcome_journey_over! }
-
     # spec/subscribers/badge_subscriber_spec.rb empties the EventBus subscribers:
     # subscribe here, whatever ran before, and restore them afterwards
     around do |example|
@@ -345,8 +348,6 @@ RSpec.describe NextSteps::Current do
   end
 
   describe 'operations (7.1, 7.3)' do
-    before { welcome_journey_over! }
-
     it 'falls back on the papotage and reports to Sentry when the selector fails' do
       papotage = create(:outing, online: true, title: 'Papotage solidaire')
       allow_any_instance_of(NextSteps::Selector).to receive(:hero).and_raise('boom')

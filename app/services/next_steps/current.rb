@@ -1,6 +1,7 @@
 module NextSteps
   # The lifecycle of a user's hero (design.md, decisions 3, 9 and 10):
-  # - off when NEXT_STEPS_ENABLED is "false", and during the welcome journey;
+  # - off when NEXT_STEPS_ENABLED is "false"; on during the welcome journey,
+  #   which the apps now show above the card (EN-9938);
   # - the active hero is returned while valid: neither expired, nor gone, nor
   #   realised; otherwise a new one is chosen in the same call;
   # - first served = first displayed: expires at the start of D+7 (Paris
@@ -14,8 +15,8 @@ module NextSteps
     TAP_REALISED_KINDS = %w[poi become_ambassador].freeze
 
     # What #call would return now (see #preview):
-    # - state: disabled, welcome_journey, active (the valid hero), to_create (the
-    #   hero the call would create, unsaved), none (nothing to suggest);
+    # - state: disabled, active (the valid hero), to_create (the hero the call
+    #   would create, unsaved), none (nothing to suggest);
     # - previous: the active hero the call would end first, with the status it
     #   would get (expired, closed or realised).
     Preview = Struct.new(:state, :next_step, :previous, :previous_status, keyword_init: true)
@@ -34,7 +35,6 @@ module NextSteps
     # @return [NextStep, nil]
     def call
       return unless self.class.enabled?
-      return unless Onboarding::Journey.new(user, now: now).removed?
 
       active = NextStep.active.find_by(user_id: user.id)
       return active if active && still_valid!(active)
@@ -49,7 +49,6 @@ module NextSteps
     # @return [Preview]
     def preview
       return Preview.new(state: 'disabled') unless self.class.enabled?
-      return Preview.new(state: 'welcome_journey') unless Onboarding::Journey.new(user, now: now).removed?
 
       active = NextStep.active.find_by(user_id: user.id)
       previous_status = active && ending_status(active)
@@ -76,8 +75,7 @@ module NextSteps
     # The others leave out the active hero (and the other dates of its series).
     # The apps fetch the hero and the others together, in no set order: the hero
     # is therefore set here first, as #call does, else the others asked first
-    # would show it a second time (recette of 23/11/2026). Nothing is set during
-    # the welcome journey.
+    # would show it a second time (recette of 23/11/2026).
     # @return [Array<Selector::Choice>]
     def others
       return [] unless self.class.enabled?
