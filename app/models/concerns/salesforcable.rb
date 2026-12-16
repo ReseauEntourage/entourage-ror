@@ -73,7 +73,6 @@ module Salesforcable
       return 'Hauts de Seine' if departement == '92'
       return 'Marseille' if departement == '13'
       return 'IDF' if departement == '77' || departement == '78' || departement == '91' || departement == '94' || departement == '95'
-      return 'Lorient' if departement == '56'
       return 'Nantes' if departement == '44'
       return 'Bordeaux' if departement == '33'
       return 'Saint-Etienne' if departement == '42'
