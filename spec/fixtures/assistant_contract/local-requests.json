@@ -111,6 +111,17 @@
     ]
   },
   {
+    "name": "get-local-help-request",
+    "method": "GET",
+    "path": "/help_requests/h1",
+    "query": {},
+    "headerNames": [
+      "Accept",
+      "Authorization",
+      "X-API-KEY"
+    ]
+  },
+  {
     "name": "get-local-help-categories",
     "method": "GET",
     "path": "/help_categories",
@@ -588,6 +599,24 @@
       "audience": "team",
       "message": "Je ne me sens pas bien, merci de me rappeler.",
       "kind": "safety_signal"
+    }
+  },
+  {
+    "name": "warn-local-team: handover (execute)",
+    "method": "POST",
+    "path": "/alerts",
+    "query": {},
+    "headerNames": [
+      "Accept",
+      "Authorization",
+      "Content-Type",
+      "Idempotency-Key",
+      "X-API-KEY"
+    ],
+    "body": {
+      "audience": "team",
+      "message": "Je ne me sens pas bien, merci de me rappeler.",
+      "kind": "handover"
     }
   },
   {
