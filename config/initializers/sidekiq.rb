@@ -17,6 +17,11 @@ Sidekiq.configure_server do |config|
     chain.add SidekiqUniqueJobs::Middleware::Server
   end
 
+  # Starts the orphan reaper (and the death handler). A job that raises keeps its lock
+  # (until_executed is released on success only): without the reaper, a SalesforceJob that
+  # failed once silently drops every later job with the same arguments.
+  SidekiqUniqueJobs::Server.configure(config)
+
   config.on(:startup) do
     setup_rpush
   end

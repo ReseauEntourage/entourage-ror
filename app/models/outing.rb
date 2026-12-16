@@ -180,17 +180,18 @@ class Outing < Entourage
 
     self.original_outing = original_outing
 
-    return super unless recurrency = recurrence&.recurrency
-    return super unless last_outing = recurrence&.last_outing
+    if (recurrency = recurrence&.recurrency) && (last_outing = recurrence&.last_outing)
+      diff = recurrency == 31 ? 1.month : recurrency.days
 
-    diff = recurrency == 31 ? 1.month : recurrency.days
-
-    self.metadata[:starts_at] = last_outing.metadata[:starts_at] + diff
-    self.metadata[:ends_at] = last_outing.metadata[:ends_at] + diff
-
-    self.salesforce_id = nil
+      self.metadata[:starts_at] = last_outing.metadata[:starts_at] + diff
+      self.metadata[:ends_at] = last_outing.metadata[:ends_at] + diff
+    end
 
     super
+
+    # every copy gets its own Campaign, not only the occurrences of a recurrence (after super:
+    # before it, the attributes are still shared with the original)
+    self.salesforce_id = nil
   end
 
   def validate_outings_starts_at

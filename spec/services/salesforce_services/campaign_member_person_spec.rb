@@ -38,6 +38,60 @@ describe SalesforceServices::CampaignMemberPerson do
       it { expect(subject).to eq({ "ContactId" => "created-contact-id" }) }
     end
 
+    context "with a deleted account" do
+      let(:contact_id) { "existing-contact-id" }
+      let(:lead_id) { nil }
+
+      before { user.update_column(:deleted, true) }
+
+      it { expect(subject).to be_nil }
+
+      it "does not look for it in Salesforce" do
+        expect_any_instance_of(SalesforceServices::Contact).not_to receive(:find_id)
+        subject
+      end
+    end
+
+    context "when Salesforce refuses the contact as a duplicate" do
+      let(:contact_id) { nil }
+      let(:lead_id) { nil }
+      let(:match_results) { [] }
+      let(:error) do
+        Restforce::ErrorCode::DuplicatesDetected.new("DUPLICATES_DETECTED: duplicate", {
+          status: 400,
+          body: [{ "duplicateResult" => { "matchResults" => match_results }, "errorCode" => "DUPLICATES_DETECTED" }]
+        })
+      end
+
+      before { SalesforceServices::Contact.any_instance.stub(:upsert) { raise error } }
+
+      def match(entity, *ids)
+        { "entityType" => entity, "matchRecords" => ids.map { |id| { "record" => { "Id" => id } } } }
+      end
+
+      context "matching one lead" do
+        let(:match_results) { [match("Lead", "matched-lead-id")] }
+
+        it { expect(subject).to eq({ "LeadId" => "matched-lead-id" }) }
+      end
+
+      context "matching one contact" do
+        let(:match_results) { [match("Contact", "matched-contact-id")] }
+
+        it { expect(subject).to eq({ "ContactId" => "matched-contact-id" }) }
+      end
+
+      context "matching several records" do
+        let(:match_results) { [match("Contact", "contact-1"), match("Lead", "lead-1")] }
+
+        it { expect { subject }.to raise_error(Restforce::ErrorCode::DuplicatesDetected) }
+      end
+
+      context "without match records" do
+        it { expect { subject }.to raise_error(Restforce::ErrorCode::DuplicatesDetected) }
+      end
+    end
+
     context "when the contact cannot be created" do
       let(:contact_id) { nil }
       let(:lead_id) { nil }

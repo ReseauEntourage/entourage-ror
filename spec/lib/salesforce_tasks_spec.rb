@@ -208,4 +208,197 @@ describe SalesforceTasks do
       it { expect { subject }.to raise_error(/not updateable/) }
     end
   end
+
+  describe 'catch_up' do
+    let(:since) { 1.week.ago.to_date }
+    let(:team) { create(:public_user).tap { |organizer| organizer.update_columns(targeting_profile: 'team') } }
+    let(:ambassador) { create(:public_user).tap { |organizer| organizer.update_columns(targeting_profile: 'ambassador') } }
+    let(:neighbor) { create :public_user }
+    let(:outing) { create :outing, user: team }
+    let(:participant) { create :public_user }
+    let(:join_request) { create :join_request, joinable: outing, user: participant, status: 'accepted' }
+
+    before do
+      allow(SalesforceJob).to receive(:perform_later)
+      allow(SalesforceJob).to receive(:perform_async)
+      allow(SyncSfEntrepriseParticipantJob).to receive(:perform_later)
+      allow(SalesforceTasks).to receive(:daily_api_requests) { { 'Remaining' => 100_000, 'Max' => 126_000 } }
+    end
+
+    describe 'catch_up_outings' do
+      subject { SalesforceTasks.catch_up_outings(since: since).pluck(:id) }
+
+      it { outing; expect(subject).to include(outing.id) }
+      it 'includes the outings of an ambassador' do
+        ambassador_outing = create(:outing, user: ambassador)
+        expect(subject).to include(ambassador_outing.id)
+      end
+      it 'excludes the outings of other users' do
+        neighbor_outing = create(:outing, user: neighbor)
+        expect(subject).not_to include(neighbor_outing.id)
+      end
+
+      it 'excludes the outings that have a Campaign' do
+        synchronized_outing = create(:outing, user: team, salesforce_id: 'campaign')
+        expect(subject).not_to include(synchronized_outing.id)
+      end
+
+      context 'cancelled' do
+        before { outing.update_columns(status: 'cancelled') }
+
+        it { expect(subject).not_to include(outing.id) }
+      end
+
+      context 'created and taking place before' do
+        before { outing.update_columns(created_at: 1.month.ago, metadata: outing.metadata.merge(starts_at: 1.month.ago)) }
+
+        it { expect(subject).not_to include(outing.id) }
+      end
+
+      context 'created before, taking place since' do
+        before { outing.update_columns(created_at: 1.month.ago) }
+
+        it { expect(subject).to include(outing.id) }
+      end
+    end
+
+    describe 'catch_up_join_requests' do
+      subject { SalesforceTasks.catch_up_join_requests(since: since).pluck(:id) }
+
+      it { join_request; expect(subject).to include(join_request.id) }
+
+      context 'of a deleted account' do
+        before { participant.update_columns(deleted: true) }
+
+        it { expect(subject).not_to include(join_request.id) }
+      end
+
+      context 'already synchronized' do
+        before { join_request.update_columns(salesforce_id: 'member') }
+
+        it { expect(subject).not_to include(join_request.id) }
+      end
+
+      context 'not accepted' do
+        before { join_request.update_columns(status: 'cancelled') }
+
+        it { expect(subject).not_to include(join_request.id) }
+      end
+
+      context 'to an outing that is not synchronized' do
+        let(:outing) { create :outing, user: neighbor }
+
+        it { expect(subject).not_to include(join_request.id) }
+      end
+
+      context 'to a cancelled outing' do
+        before { join_request; outing.update_columns(status: 'cancelled') }
+
+        it { expect(subject).not_to include(join_request.id) }
+      end
+    end
+
+    describe 'catch_up_entreprise_users' do
+      let!(:registered) { create :public_user, sf_campaign_id: '0123456789ABCdeFGH' }
+
+      subject { SalesforceTasks.catch_up_entreprise_users(since: since).pluck(:id) }
+
+      it { expect(subject).to include(registered.id) }
+      it { expect(subject).not_to include(participant.id) }
+
+      context 'deleted' do
+        before { registered.update_columns(deleted: true) }
+
+        it { expect(subject).not_to include(registered.id) }
+      end
+    end
+
+    describe 'dry run' do
+      before { join_request }
+
+      subject { SalesforceTasks.catch_up(since: since, steps: %w[join_requests]) }
+
+      it { expect(subject['join_requests'][:candidates]).to be >= 1 }
+      it { expect(subject['join_requests'][:api_calls]).to eq(subject['join_requests'][:candidates] * 5) }
+
+      it 'sends nothing' do
+        expect_any_instance_of(Salesforcable::SalesforceStruct).not_to receive(:upsert)
+        subject
+      end
+    end
+
+    describe 'run' do
+      let(:io) { StringIO.new }
+      let(:outcome) { 'member-id' }
+
+      before do
+        join_request
+        allow_any_instance_of(Salesforcable::SalesforceStruct).to receive(:upsert) do
+          raise outcome if outcome.is_a?(Exception)
+
+          outcome
+        end
+      end
+
+      subject { SalesforceTasks.catch_up(since: since, steps: %w[join_requests], dry_run: false, io: io)['join_requests'] }
+
+      context 'synchronized' do
+        before { SalesforceSyncFailure.record!('JoinRequest', join_request.id, 'upsert', StandardError.new('before')) }
+
+        it { expect(subject[:synced]).to be >= 1 }
+        it { subject; expect(SalesforceSyncFailure.where(record_type: 'JoinRequest', record_id: join_request.id)).to be_empty }
+      end
+
+      context 'nothing to send' do
+        let(:outcome) { nil }
+
+        it { expect(subject[:skipped]).to be >= 1 }
+        it { expect(subject[:synced]).to eq(0) }
+      end
+
+      context 'failed' do
+        let(:outcome) { Restforce::ErrorCode::FieldCustomValidationException.new('FIELD_CUSTOM_VALIDATION_EXCEPTION: no') }
+
+        it { expect(subject[:failed]['Restforce::ErrorCode::FieldCustomValidationException']).to be >= 1 }
+        it { subject; expect(SalesforceSyncFailure.find_by(record_type: 'JoinRequest', record_id: join_request.id).error_class).to eq('Restforce::ErrorCode::FieldCustomValidationException') }
+      end
+
+      context 'when few API requests remain' do
+        before { allow(SalesforceTasks).to receive(:daily_api_requests) { { 'Remaining' => 1_000, 'Max' => 126_000 } } }
+
+        it { expect(subject[:stopped]).to be(true) }
+
+        it 'sends nothing' do
+          expect_any_instance_of(Salesforcable::SalesforceStruct).not_to receive(:upsert)
+          subject
+        end
+      end
+
+      context 'synchronized meanwhile' do
+        before { allow(SalesforceTasks).to receive(:catch_up_scope) { JoinRequest.where(id: join_request.id) }; join_request.update_columns(salesforce_id: 'member') }
+
+        it { expect(subject[:skipped]).to eq(1) }
+      end
+    end
+
+    describe 'failures' do
+      let(:synchronized) { create :join_request, joinable: outing, status: 'accepted', salesforce_id: 'member' }
+      let(:deleted_account) { create :join_request, joinable: outing, status: 'accepted', user: create(:public_user, deleted: true) }
+
+      before do
+        SalesforceSyncFailure.record!('JoinRequest', join_request.id, 'upsert', StandardError.new('still failing'))
+        SalesforceSyncFailure.record!('JoinRequest', synchronized.id, 'upsert', StandardError.new('fixed by hand'))
+        SalesforceSyncFailure.record!('JoinRequest', deleted_account.id, 'upsert', StandardError.new('anonymized email'))
+        SalesforceSyncFailure.record!('JoinRequest', 0, 'upsert', StandardError.new('gone'))
+      end
+
+      it { expect(SalesforceTasks.catch_up(steps: %w[failures])['failures'][:obsolete]).to eq(3) }
+      it { SalesforceTasks.catch_up(steps: %w[failures]); expect(SalesforceSyncFailure.count).to eq(4) }
+
+      it 'deletes the obsolete ones only' do
+        SalesforceTasks.catch_up(steps: %w[failures], dry_run: false)
+        expect(SalesforceSyncFailure.pluck(:record_id)).to eq([join_request.id])
+      end
+    end
+  end
 end

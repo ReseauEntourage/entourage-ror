@@ -140,12 +140,13 @@ module SalesforceServices
         GENDER_MAPPING[key]
       end
 
+      # an empty birthdate is stored as "": Salesforce cannot read it as a date (JSON_PARSER_ERROR)
       def birthdate
-        contact.birthdate
+        contact.birthdate.presence
       end
 
       def birthdate_copy
-        contact.birthdate
+        contact.birthdate.presence
       end
 
       def discovery_source

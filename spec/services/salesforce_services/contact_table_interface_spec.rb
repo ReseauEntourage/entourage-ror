@@ -17,5 +17,12 @@ describe SalesforceServices::ContactTableInterface do
 
     it { expect(subject).to have_key("Comment_nous_avez_vous_connu__c") }
     it { expect(subject["Comment_nous_avez_vous_connu__c"]).to eq("Autres réseaux (facebook, twitter, instagram...)") }
+
+    context "with an empty birthdate" do
+      before { user.update_column(:birthdate, "") }
+
+      it { expect(subject["Birthdate"]).to be_nil }
+      it { expect(subject["Date_de_naissance__c"]).to be_nil }
+    end
   end
 end
