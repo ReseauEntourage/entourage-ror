@@ -521,6 +521,8 @@ Rails.application.routes.draw do
 
         resources :actions, controller: 'users/actions', only: [:index]
 
+        resource :circle, controller: 'users/circle', only: [:show]
+
         resources :addresses, controller: 'users/addresses', only: [] do
           collection do
             post   ':position' => :create_or_update
