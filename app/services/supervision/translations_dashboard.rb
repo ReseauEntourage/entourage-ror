@@ -27,8 +27,16 @@ module Supervision
     # A message of a private conversation is only translated when the participants read different languages:
     # most have no translation, or one into some languages only. They are judged neither as missing nor as
     # partial.
+    #
+    # Negated (where.not), this EXISTS becomes an anti join: one lookup by primary key per message. Never
+    # "messageable_id IN (SELECT id FROM entourages WHERE group_type = 'conversation')": under NOT (... AND ...)
+    # it cannot become a join, and the list of all the private conversations, too large to be hashed in
+    # work_mem, was read again for every message of the window (42 s on prod-like volumes, beyond Guard).
     PRIVATE_CONVERSATION_MESSAGE = <<~SQL.squish.freeze
-      messageable_type = 'Entourage' AND messageable_id IN (SELECT id FROM entourages WHERE group_type = 'conversation')
+      EXISTS (
+        SELECT 1 FROM entourages e
+        WHERE chat_messages.messageable_type = 'Entourage' AND e.id = chat_messages.messageable_id AND e.group_type = 'conversation'
+      )
     SQL
     PRIVATE_CONVERSATION_TRANSLATION = <<~SQL.squish.freeze
       instance_type = 'ChatMessage' AND EXISTS (

@@ -114,10 +114,24 @@ describe Supervision::TranslationsDashboard do
       # translated into one language only, as the code does for participants of different languages
       Translation.create!(instance: message, from_lang: 'fr', fr: { 'content' => 'Bonjour' }, en: { 'content' => 'Hello' })
 
+      lost = create(:chat_message, messageable: conversation, user: french, content: 'Sans traduction', created_at: 1.hour.ago)
+      Translation.where(instance: lost).delete_all
+
       result = described_class.call
 
       expect(result.messages.missing).to eq 0
+      expect(result.messages.total).to eq 0
       expect(result.sample_size).to eq 0
+    end
+
+    # a subquery under NOT (... AND ...) is read again for every message: over 30 s in production
+    it 'are left out of the messages by an anti join' do
+      plan = ActiveRecord::Base.connection.select_values(
+        "EXPLAIN #{ChatMessage.unscoped.where.not(described_class::PRIVATE_CONVERSATION_MESSAGE).to_sql}"
+      ).join("\n")
+
+      expect(plan).to include('Anti Join')
+      expect(plan).not_to include('SubPlan')
     end
   end
 
