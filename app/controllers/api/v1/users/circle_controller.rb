@@ -31,7 +31,7 @@ module Api
         end
 
         def serialize(users)
-          ActiveModelSerializers::SerializableResource.new(users, each_serializer: ::V1::Users::BasicSerializer, root: false).as_json
+          users.map { |user| ::V1::Users::BasicSerializer.new(user).attributes }
         end
       end
     end
