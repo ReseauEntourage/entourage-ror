@@ -34,4 +34,6 @@
     </table>
     <p class="text-muted"><%= sv_number @report.analysed_rows %> lignes parcourues (borne par identifiant, sans balayer la table).</p>
   <% end %>
+
+  <%= render 'admin/supervision/history', history: @history %>
 </div></div></div>

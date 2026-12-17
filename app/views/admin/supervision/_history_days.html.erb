@@ -1,0 +1,34 @@
+<%# The indicators of a page, day by day: a line over Supervision::History::DAYS days, the values of the most recent ones %>
+<% columns = history.periods.first(Supervision::History::COLUMNS) %>
+<% shown, waiting = history.series.partition { |series| series.measures.any? } %>
+<div style="overflow-x: auto">
+  <table class="table table-condensed table-hover" style="width: auto; font-size: 13px; font-variant-numeric: tabular-nums">
+    <thead>
+      <tr>
+        <th style="min-width: 240px">Indicateur</th>
+        <th><%= history.periods.size %> derniers jours</th>
+        <% columns.each do |day| %>
+          <th class="text-right" style="white-space: nowrap; padding-left: 12px"><%= day == Time.zone.today ? "Aujourd'hui" : sv_period(day) %></th>
+        <% end %>
+      </tr>
+    </thead>
+    <tbody>
+      <% shown.each do |series| %>
+        <tr>
+          <td><%= series.label %></td>
+          <td><%= sv_sparkline series, history.periods %></td>
+          <% columns.each do |day| %>
+            <td class="text-right" style="white-space: nowrap; padding-left: 12px<%= '; font-style: italic' if day == Time.zone.today %>"><%= sv_measure series.measures[day], series.unit %></td>
+          <% end %>
+        </tr>
+      <% end %>
+    </tbody>
+  </table>
+</div>
+<p class="text-muted">
+  Une valeur par jour (heure de Paris) : celle du dernier calcul de la journée, ou la plus haute pour un « pic ».
+  Celle d'aujourd'hui (en italique) est provisoire. « — » : pas de mesure ce jour-là.
+  La courbe va du plus bas au plus haut des <%= history.periods.size %> derniers jours ; survoler un point donne sa valeur.
+  <% if history.since && history.since > history.periods.last %>Mesuré depuis le <%= l history.since, format: :long %>.<% end %>
+  <% if waiting.any? %>Pas encore de mesure pour : <%= waiting.map(&:label).join(' ; ') %>.<% end %>
+</p>

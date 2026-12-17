@@ -14,7 +14,8 @@ module Supervision
   #
   # Each analysis keeps its own statement timeout (Guard), the page shows when it was computed and
   # how long it took. A computation that fails keeps the previous result (with its date) and says
-  # why it failed.
+  # why it failed. One that succeeds also writes its indicators of the day into History, which
+  # shows how they evolve from day to day.
   class Snapshot
     KEY = 'supervision:snapshot:v1:%s'.freeze
     PENDING_KEY = 'supervision:snapshot:pending:v1:%s'.freeze
@@ -130,7 +131,7 @@ module Supervision
         data =
           begin
             result = dashboard.call
-            { result: result, computed_at: now, ms: elapsed_ms(started) }
+            { result: result, computed_at: now, ms: elapsed_ms(started) }.tap { History.record(key, result, now: now) }
           rescue StandardError => e
             Rails.logger.warn "type=supervision_snapshot.compute_failed source=#{key} error=#{e.class}"
             previous.to_h.slice(:result, :computed_at, :ms).merge(failed_at: now, error: e.is_a?(Supervision::Error) ? e.message : "analyse impossible (#{e.class})")

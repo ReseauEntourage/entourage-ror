@@ -1,0 +1,61 @@
+<%# The indicators of a page that mean something hour by hour, over Supervision::History::HOURS hours: a wide line
+    per indicator, then the values hour by hour (folded) %>
+<% shown, waiting = history.series.partition { |series| series.measures.any? } %>
+<div style="overflow-x: auto">
+  <table class="table table-condensed table-hover" style="width: auto; font-size: 13px; font-variant-numeric: tabular-nums">
+    <thead>
+      <tr>
+        <th style="min-width: 240px">Indicateur</th>
+        <th><%= history.periods.size %> dernières heures <small class="text-muted">(un trait par minuit)</small></th>
+        <th class="text-right" style="padding-left: 12px">Dernière heure mesurée</th>
+        <th class="text-right" style="padding-left: 12px">Plus bas</th>
+        <th class="text-right" style="padding-left: 12px">Plus haut</th>
+      </tr>
+    </thead>
+    <tbody>
+      <% shown.each do |series| %>
+        <% low, high = series.measures.values.minmax %>
+        <tr>
+          <td><%= series.label %></td>
+          <td><%= sv_sparkline series, history.periods, width: history.periods.size * 6, height: 40 %></td>
+          <td class="text-right" style="white-space: nowrap; padding-left: 12px">
+            <%= sv_measure series.latest, series.unit %> <small class="text-muted">(<%= l series.latest_at, format: '%Hh' %>)</small>
+          </td>
+          <td class="text-right" style="white-space: nowrap; padding-left: 12px"><%= sv_measure low, series.unit %></td>
+          <td class="text-right" style="white-space: nowrap; padding-left: 12px"><%= sv_measure high, series.unit %></td>
+        </tr>
+      <% end %>
+    </tbody>
+  </table>
+</div>
+<details style="margin-bottom: 10px">
+  <summary style="cursor: pointer">Valeurs heure par heure</summary>
+  <div style="overflow-x: auto; max-height: 600px; overflow-y: auto">
+    <table class="table table-condensed table-hover" style="width: auto; font-size: 13px; font-variant-numeric: tabular-nums">
+      <thead>
+        <tr>
+          <th>Heure</th>
+          <% shown.each do |series| %><th class="text-right" style="padding-left: 12px; max-width: 160px"><%= series.label %></th><% end %>
+        </tr>
+      </thead>
+      <tbody>
+        <% history.periods.each_with_index do |hour, index| %>
+          <tr style="<%= 'font-style: italic' if index.zero? %>">
+            <td style="white-space: nowrap"><%= sv_period hour %></td>
+            <% shown.each do |series| %>
+              <td class="text-right" style="white-space: nowrap; padding-left: 12px"><%= sv_measure series.measures[hour], series.unit %></td>
+            <% end %>
+          </tr>
+        <% end %>
+      </tbody>
+    </table>
+  </div>
+</details>
+<p class="text-muted">
+  Une valeur par heure (heure de Paris) : celle du dernier calcul fait dans l'heure, ou la plus haute pour un « pic ».
+  Les calculs ne tombent pas pile à l'heure (l'ouverture d'une page ou « Recalculer » en ajoutent) : une heure peut rester vide (« — »)
+  et un compteur compare deux calculs espacés d'environ une heure. L'heure en cours (en italique) est provisoire.
+  Seuls les indicateurs qui ont un sens heure par heure sont ici : ceux sur 24 h glissantes ou à la journée restent dans « Par jour ».
+  Gardé <%= Supervision::History::HOURLY_RETENTION.in_days.to_i %> jours.
+  <% if waiting.any? %>Pas encore de mesure pour : <%= waiting.map(&:label).join(' ; ') %>.<% end %>
+</p>

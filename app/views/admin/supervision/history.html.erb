@@ -1,0 +1,14 @@
+<div class="container"><div class="row"><div>
+  <%= render 'admin/supervision/nav' %>
+  <div class="h1">Historique</div>
+  <p class="text-muted">
+    L'évolution des indicateurs de chaque page, pour comparer une journée (ou une heure) avec les précédentes.
+    Chaque page reprend les siens en bas de page. Les mesures sont enregistrées à chaque calcul des analyses (toutes les heures,
+    une fois par jour pour l'activité et les emails), sans aucune donnée personnelle.
+    « Par heure » ne montre que les indicateurs qui ont un sens heure par heure (files d'attente, connexions, compteurs de la base,
+    temps de réponse) ; les autres restent à la journée.
+  </p>
+  <% @histories.each do |key, title, path, history| %>
+    <%= render 'admin/supervision/history', history: history, key: key, title: title, path: path %>
+  <% end %>
+</div></div></div>

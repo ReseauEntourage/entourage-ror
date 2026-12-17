@@ -47,4 +47,6 @@
     </table>
     <p class="text-muted">Totalement vide : aucune langue n'a reçu de texte (signature d'un service en panne). L'état se juge sur les <%= Supervision::TranslationsDashboard::STATE_SAMPLE %> dernières traductions.</p>
   <% end %>
+
+  <%= render 'admin/supervision/history', history: @history %>
 </div></div></div>

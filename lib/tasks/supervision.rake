@@ -5,6 +5,11 @@ namespace :supervision do
       puts "type=supervision.computed source=#{entry.key} result=#{entry.failed? ? 'failed' : 'ok'} ms=#{ms}"
     end
 
+    # the response times are not an analysis of Snapshot: their history is written here; the hours of
+    # the history are kept 30 days (neither raises)
+    puts "type=supervision.history source=requests values=#{Supervision::History.record_requests.inspect}"
+    puts "type=supervision.history_purged rows=#{Supervision::History.purge.inspect}"
+
     result = Supervision::Overview.call
 
     puts "type=supervision.refreshed errors=#{result.errors} warnings=#{result.warnings}"

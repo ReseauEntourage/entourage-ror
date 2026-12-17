@@ -34,6 +34,7 @@ module Admin
         @rows = []
         @error = e.message
       end
+      @history = Supervision::History.for(:emails)
     end
 
     # Recomputes the page above now, instead of waiting for the daily snapshot to expire

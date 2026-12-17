@@ -30,6 +30,22 @@ describe Supervision::Snapshot do
       end
     end
 
+    it 'writes the indicators of the day of every analysis into the history' do
+      described_class.keys.each { |key| described_class.compute(key, now: now) }
+
+      expect(SupervisionMeasure.distinct.pluck(:source)).to match_array(described_class.keys.map(&:to_s))
+      expect(SupervisionMeasure.where(source: 'salesforce', metric: 'pending', day: now.to_date).pick(:value, :measured_at)).to eq [0.0, now]
+    end
+
+    it 'keeps the analysis when its history can not be written' do
+      allow(SupervisionMeasure).to receive(:upsert_all).and_raise(ActiveRecord::StatementInvalid, 'relation does not exist')
+
+      entry = described_class.compute(:salesforce, now: now)
+
+      expect(entry).not_to be_failed
+      expect(described_class.read(:salesforce).result).to be_a(Supervision::SalesforceDashboard::Result)
+    end
+
     it 'keeps the previous result when a computation fails, and says why' do
       described_class.compute(:sms, now: now)
       allow(Supervision::SmsDashboard).to receive(:call).and_raise(Supervision::Error, 'analyse abandonnée : une requête a dépassé 30s')

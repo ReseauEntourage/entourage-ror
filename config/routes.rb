@@ -45,6 +45,7 @@ Rails.application.routes.draw do
       # supervision of the platform (super admin only)
       scope 'super_admin/supervision', as: :supervision, controller: :supervision do
         get '/', action: :overview, as: :overview
+        get :history
         post :refresh, action: :refresh, as: :refresh
         get :sms
         get :push

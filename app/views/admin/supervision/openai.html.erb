@@ -49,4 +49,6 @@
     </table>
     <p class="text-muted"><%= link_to 'Détail des requêtes', admin_openai_requests_path %> · <%= link_to 'Assistants', admin_openai_assistants_path %></p>
   <% end %>
+
+  <%= render 'admin/supervision/history', history: @history %>
 </div></div></div>
