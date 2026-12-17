@@ -15,6 +15,9 @@ module TranslationServices
     ENDPOINT = URI('https://translation.googleapis.com/language/translate/v2').freeze
     OPEN_TIMEOUT = 5
     READ_TIMEOUT = 15
+    # Every request is instrumented under this name, with the number of characters sent and the target language (never
+    # the text). The characters of the requests that succeed are those billed: TranslationServices::Backfill counts them.
+    INSTRUMENTATION = 'translate.cloud_translation'.freeze
 
     class Error < StandardError; end
 
@@ -57,15 +60,17 @@ module TranslationServices
     def translate text, source:, target:
       raise Error, 'GOOGLE_TRANSLATE_API_KEY is not set' if @api_key.blank?
 
-      body = { q: [text], target: target.to_s, format: 'text' }
-      body[:source] = source.to_s if source.present?
+      ActiveSupport::Notifications.instrument(INSTRUMENTATION, characters: text.to_s.length, target: target.to_s) do
+        body = { q: [text], target: target.to_s, format: 'text' }
+        body[:source] = source.to_s if source.present?
 
-      response = post(body)
-      translated = parse(response).dig('data', 'translations', 0, 'translatedText')
+        response = post(body)
+        translated = parse(response).dig('data', 'translations', 0, 'translatedText')
 
-      raise RequestFailed.new('Cloud Translation answered without translation', status: response.code.to_i) if translated.nil?
+        raise RequestFailed.new('Cloud Translation answered without translation', status: response.code.to_i) if translated.nil?
 
-      translated
+        translated
+      end
     end
 
     private
