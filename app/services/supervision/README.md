@@ -19,6 +19,7 @@ computed?") and a page shows the last snapshot, with its time and the duration o
 | Activité | `ActivityDashboard` | `users` (id window), `chat_messages`, `entourages` (created_at indexes) | ~260 ms on 1.5M messages |
 | Temps de réponse | `RequestsDashboard` | counters of `RequestTimings` in Redis | Redis only |
 | Base de données | `DatabaseDashboard` | `pg_stat_*` views, `pg_stat_statements` | system views only |
+| Historique | `History` | `supervision_measures` (per day) and `supervision_hourly_measures` (per hour, 30 days) | a few hundred rows |
 
 ## Rules every page follows
 
@@ -80,6 +81,48 @@ the duration of each analysis: the first place to look when one of them gets slo
 
 A snapshot written by another version of the code (a `Result` whose members changed) can not be read: it is treated as missing
 and computed again.
+
+## History: how each indicator evolves
+
+A snapshot tells the state "now" (the share of the reads served from memory, the failed pushes, what Salesforce still
+misses...). `History` keeps **one number per indicator and per day** (Paris time) in the table `supervision_measures`, so
+that a page can compare a day with the previous ones, and **one per hour** in `supervision_hourly_measures` for the
+indicators that mean something hour by hour. Every page ends with a section "Évolution" (by day: a 30-day line and the
+values of the last 14 days; by hour, with `?historique=heure`: a 72-hour line per indicator, its last, lowest and highest
+value, and the values hour by hour), and the tab "Historique" gathers all of them.
+
+Who writes: `Snapshot.compute`, after every analysis that succeeded (so hourly, daily for the activity); the scheduled task
+for the response times (from the hourly counters of `RequestTimings`, yesterday and today); `MailjetDashboardService`
+for the emails (when it computes a new snapshot). Writing never raises and never fails an analysis.
+
+What is kept for a day depends on the indicator, and its label says it (`History::METRICS`, the registry of the
+indicators):
+
+| Kind | Examples | Value of the day |
+|---|---|---|
+| about a whole day | SMS sent, sign-ups, requests of the API | the count of that day (today's still grows) |
+| a window that ends now, or a state | pushes of the last 24 h, OpenAI over 7 days, records not synchronized, size of the database | the value of the last computation of the day |
+| a peak | queues, database connections | the highest value of the computations of the day |
+| from a PostgreSQL counter | cache hit "sur la journée", transactions, deadlocks, temporary files | difference with the last computation of the day before (nothing when that day has no measure, or after a reset of the statistics) |
+
+The cache hit ratio of the "Base de données" page is cumulative since the last reset of the statistics: it hardly moves
+from one day to the next. The history keeps it, and also the ratio **of the day** and **of the hour**, from the raw
+counters (kept as hidden indicators).
+
+**By hour** (`Metric#period` `:hour` or `:both`): only the states and peaks (queues of push and translations, connections,
+what Salesforce still misses), the PostgreSQL counters (cache hit of the hour, transactions per hour, deadlocks and
+temporary files since the previous computation) and the response times (each of the last 48 hours, from the counters of
+`RequestTimings`). An indicator over a window of 24 hours or more (failed pushes, OpenAI over 7 days, the last
+translations...) would only be a moving average hour by hour, and the activity, the SMS and the emails are counted by day:
+they stay by day. An hour holds the last computation made in it (the highest for a peak). The computations are not exactly
+on the hour (opening a page or "Recalculer" adds some, a page opened late can move the next one to the following hour): an
+hour can stay empty. A counter is compared with the last computation of an earlier hour made 20 minutes to 3 hours before,
+and the transactions are brought back to one hour.
+
+Volume: about 60 rows a day kept for good, about 600 rows a day (`supervision_hourly_measures`) deleted after
+30 days by `History.purge`, at the end of `rake supervision:refresh_overview`. Adding an indicator: an entry in
+`History::METRICS` and its value in the `<source>_values` method of `History` (and `<source>_hourly_values` when its hourly
+value is not simply the one of the current computation).
 
 ## Slack alert
 

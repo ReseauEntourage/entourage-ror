@@ -3,7 +3,7 @@
   <div style="flex-grow: 1">
     <% if @entry.computed_at %>
       Relevé du <strong><%= sv_time @entry.computed_at %></strong> (il y a <%= time_ago_in_words @entry.computed_at %>, calculé en <%= sv_mean @entry.ms %>),
-      recalculé <%= @entry.cadence[:label] %>.
+      recalculé <%= @entry.cadence[:label] %>. <%= link_to 'Évolution par jour ou par heure', '#historique' %>
     <% else %>
       Pas encore de relevé.
     <% end %>

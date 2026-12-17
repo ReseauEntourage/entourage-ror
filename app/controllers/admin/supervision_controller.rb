@@ -3,7 +3,9 @@ module Admin
   # fail silently (see app/services/supervision). The emails page is in SuperAdminController.
   #
   # No page computes its analysis: it shows the last snapshot (Supervision::Snapshot), and asks
-  # for a new one, computed in the background, when it is missing or due.
+  # for a new one, computed in the background, when it is missing or due. Each page ends with the
+  # evolution of its indicators (Supervision::History), day by day, or hour by hour with
+  # ?historique=heure.
   class SupervisionController < Admin::BaseController
     PER_PAGE = 50
 
@@ -14,6 +16,15 @@ module Admin
     # What needs an action, over every other page
     def overview
       @report = Supervision::Overview.call(request: true)
+    end
+
+    # The evolution of the indicators of every page, day by day
+    def history
+      @histories = Supervision::Overview::SOURCES.filter_map do |key, title, path_helper|
+        next unless Supervision::History.sources.include?(key)
+
+        [key, title, public_send(path_helper), history_for(key)]
+      end
     end
 
     # Asks for a new snapshot of one analysis (params[:source]) or of all of them, computed in the
@@ -68,6 +79,7 @@ module Admin
     def requests
       @kind = params[:kind].presence
       @report = Supervision::RequestsDashboard.call(kind: @kind)
+      @history = history_for(:requests)
     end
 
     def database
@@ -79,6 +91,12 @@ module Admin
     def load_snapshot(key)
       @entry = Supervision::Snapshot.fetch(key)
       @report = @entry.result
+      @history = history_for(key)
+    end
+
+    # by hour when asked for (and when the page has indicators by hour), by day otherwise
+    def history_for(key)
+      Supervision::History.for(key, by: params[:historique] == 'heure' ? :hour : :day)
     end
 
     def source_path(key)

@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[7.1].define(version: 2026_12_14_120000) do
+ActiveRecord::Schema[7.1].define(version: 2026_12_17_120000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_trgm"
   enable_extension "pgcrypto"
@@ -1053,6 +1053,24 @@ ActiveRecord::Schema[7.1].define(version: 2026_12_14_120000) do
     t.datetime "created_at", precision: nil, null: false
     t.datetime "updated_at", precision: nil, null: false
     t.index ["report_date", "app_name", "store_id"], name: "index_store_daily_reports_date_store_app", unique: true
+  end
+
+  create_table "supervision_hourly_measures", force: :cascade do |t|
+    t.string "source", null: false
+    t.string "metric", null: false
+    t.datetime "hour", null: false
+    t.float "value", null: false
+    t.datetime "measured_at", null: false
+    t.index ["source", "metric", "hour"], name: "idx_on_source_metric_hour_e6fdf0985d", unique: true
+  end
+
+  create_table "supervision_measures", force: :cascade do |t|
+    t.string "source", null: false
+    t.string "metric", null: false
+    t.date "day", null: false
+    t.float "value", null: false
+    t.datetime "measured_at", null: false
+    t.index ["source", "metric", "day"], name: "index_supervision_measures_on_source_and_metric_and_day", unique: true
   end
 
   create_table "survey_responses", force: :cascade do |t|

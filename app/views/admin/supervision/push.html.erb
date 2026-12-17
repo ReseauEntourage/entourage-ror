@@ -45,4 +45,6 @@
     <% end %>
     <p class="text-muted"><%= sv_number @report.analysed_rows %> lignes analysées (dernières 24 h, lues par l'index sur la date de création) ; la file d'attente est lue par l'index partiel de la table.</p>
   <% end %>
+
+  <%= render 'admin/supervision/history', history: @history %>
 </div></div></div>

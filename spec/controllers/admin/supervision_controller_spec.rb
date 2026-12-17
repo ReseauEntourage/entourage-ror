@@ -4,7 +4,7 @@ include AuthHelper
 describe Admin::SupervisionController do
   render_views
 
-  pages = %i(overview sms push openai translations salesforce activity requests database)
+  pages = %i(overview history sms push openai translations salesforce activity requests database)
 
   context 'without a super admin' do
     it 'refuses everyone else' do
@@ -145,6 +145,63 @@ describe Admin::SupervisionController do
         post :refresh, params: { source: 'database' }
 
         expect(response).to redirect_to(admin_supervision_database_path)
+      end
+    end
+
+    describe 'history' do
+      before do
+        SupervisionMeasure.insert_all([
+          { source: 'push', metric: 'failure_rate', day: Time.zone.today - 2, value: 3, measured_at: Time.zone.now },
+          { source: 'push', metric: 'failure_rate', day: Time.zone.today - 1, value: 12.5, measured_at: Time.zone.now }
+        ])
+      end
+
+      it 'shows the evolution of the indicators at the bottom of their page' do
+        get :push
+
+        expect(response.body).to include('Évolution jour par jour', 'Échecs hors appareil (24 h)', '12,5 %', '<svg', 'Mesuré depuis le')
+      end
+
+      it 'shows the evolution of the indicators of every page on its tab, with a link to each page' do
+        get :history
+
+        expect(response.body).to include('Historique', 'Échecs hors appareil (24 h)', '12,5 %', admin_supervision_push_path, admin_super_admin_emails_path)
+        expect(response.body).to include('Pas encore de mesure') # the other pages
+      end
+
+      it 'shows the indicators of the page hour by hour on demand, with a switch back to the days' do
+        hour = Time.zone.now.beginning_of_hour
+        SupervisionHourlyMeasure.insert_all([
+          { source: 'push', metric: 'queue', hour: hour - 1.hour, value: 1_234, measured_at: Time.zone.now },
+          { source: 'push', metric: 'queue', hour: hour, value: 12, measured_at: Time.zone.now }
+        ])
+
+        get :push, params: { historique: 'heure' }
+
+        expect(response.body).to include('Évolution heure par heure', 'Valeurs heure par heure', '1 234', '72 dernières heures', 'Par jour')
+        expect(response.body).not_to include('Échecs hors appareil (24 h)') # over 24 hours: by day only
+      end
+
+      it 'keeps the other parameters of the page in the switch' do
+        get :salesforce, params: { type: 'User' }
+
+        expect(response.body).to include('/super_admin/supervision/salesforce?historique=heure&amp;type=User#historique')
+      end
+
+      it 'stays by day for a page without indicators by hour' do
+        get :activity, params: { historique: 'heure' }
+
+        expect(response.body).to include('Évolution jour par jour')
+        expect(response.body).not_to include('Par heure')
+      end
+
+      it 'says when the history can not be read' do
+        allow(SupervisionMeasure).to receive(:where).and_raise(ActiveRecord::StatementInvalid, 'relation does not exist')
+
+        get :requests
+
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to include("L'historique n'a pas pu être lu")
       end
     end
 

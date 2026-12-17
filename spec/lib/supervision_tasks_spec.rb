@@ -36,8 +36,11 @@ describe 'supervision:refresh_overview' do
     $redis.flushdb
     allow(Sidekiq::Queue).to receive(:new).with('translation').and_return(double(size: 0, latency: 0))
 
-    expect { subject }.to output(/type=supervision.computed source=database result=ok/).to_stdout
+    expect { subject }.to output(/type=supervision.computed source=database result=ok.*type=supervision.history source=requests values=\d+.*type=supervision.history_purged rows=0/m).to_stdout
 
     expect(Supervision::Snapshot.keys.map { |key| Supervision::Snapshot.read(key).result }).to all(be_present)
+    # the history of every page, the response times included
+    expect(SupervisionMeasure.distinct.pluck(:source)).to match_array((Supervision::Snapshot.keys + [:requests]).map(&:to_s))
+    expect(SupervisionHourlyMeasure.distinct.pluck(:source)).to match_array %w(push translations salesforce requests database)
   end
 end

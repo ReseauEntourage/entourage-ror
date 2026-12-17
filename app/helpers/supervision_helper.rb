@@ -56,6 +56,73 @@ module SupervisionHelper
     path ? link_to(label, path) : label
   end
 
+  # a value of Supervision::History, in the unit of its indicator
+  def sv_measure(value, unit)
+    return '—' if value.nil?
+
+    case unit
+    when :percent then "#{number_with_precision(value, precision: 2, strip_insignificant_zeros: true)} %"
+    when :ms then sv_mean(value.round)
+    when :seconds then sv_duration(value)
+    when :bytes then number_to_human_size(value)
+    else number_with_delimiter(value.round)
+    end
+  end
+
+  # a day or an hour of Supervision::History
+  def sv_period(period)
+    period.is_a?(Date) ? l(period, format: '%a %d/%m') : l(period, format: '%a %d/%m %Hh')
+  end
+
+  # The page itself with the history by day (+by+ nil) or by hour ('heure'), its other parameters kept
+  def sv_history_path(by, anchor)
+    query = request.query_parameters.except('historique')
+    query['historique'] = by if by
+
+    "#{request.path}#{"?#{query.to_query}" if query.any?}##{anchor}"
+  end
+
+  # The evolution of a Supervision::History::Series over +periods+ (days or hours, any order), as a small
+  # line: oldest on the left, the most recent value marked. Each period has a tooltip (its date and value);
+  # a period without a measure breaks the line. Scaled between the lowest and the highest value shown. By
+  # hour, a light line marks each midnight.
+  def sv_sparkline(series, periods, width: 150, height: 32)
+    periods = periods.sort
+    measures = series.measures
+    known = periods.select { |period| measures.key?(period) }
+    return content_tag(:span, '—', class: 'text-muted') if known.empty?
+
+    padding = 4.0
+    low, high = measures.values_at(*known).minmax
+    step = (width - (2 * padding)) / [periods.size - 1, 1].max
+    position = periods.each_with_index.to_h
+    x = ->(period) { (padding + (position.fetch(period) * step)).round(1) }
+    y = ->(value) { (high == low ? height / 2.0 : padding + ((height - (2 * padding)) * (high - value) / (high - low))).round(1) }
+
+    marks = periods.select { |period| period.is_a?(Time) && period.hour.zero? }.map do |midnight|
+      tag.line(x1: x.call(midnight), x2: x.call(midnight), y1: 0, y2: height, stroke: '#e5e5e5', 'stroke-width': 1)
+    end
+    # consecutive periods with a measure make one segment
+    periods.slice_when { |a, b| measures.key?(a) != measures.key?(b) }.select { |run| measures.key?(run.first) }.each do |run|
+      marks << if run.size == 1
+                 tag.circle(cx: x.call(run.first), cy: y.call(measures[run.first]), r: 2, fill: '#8c8c8c')
+               else
+                 tag.polyline(points: run.map { |period| "#{x.call(period)},#{y.call(measures[period])}" }.join(' '),
+                              fill: 'none', stroke: '#8c8c8c', 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round')
+               end
+    end
+    marks << tag.circle(cx: x.call(known.last), cy: y.call(measures[known.last]), r: 3.5, fill: '#337ab7', stroke: '#fff', 'stroke-width': 2)
+    # hover: one band per period, wider than the mark
+    marks += periods.map do |period|
+      content_tag(:rect, content_tag(:title, "#{sv_period period} : #{sv_measure(measures[period], series.unit)}"),
+                  x: (x.call(period) - (step / 2)).round(1), y: 0, width: step.round(2), height: height, fill: 'transparent')
+    end
+
+    label = "#{series.label} : de #{sv_measure(low, series.unit)} à #{sv_measure(high, series.unit)} sur #{periods.first.is_a?(Date) ? "#{periods.size} jours" : "#{periods.size} heures"}"
+    content_tag(:svg, safe_join(marks), width: width, height: height, viewBox: "0 0 #{width} #{height}",
+                                        role: 'img', 'aria-label': label, style: 'display: block; overflow: visible')
+  end
+
   def sv_header(title, report, intro: nil)
     content_tag(:div, class: 'h1', style: 'display: flex; align-items: center; gap: 12px') do
       safe_join([content_tag(:div, title), (render('admin/supervision/state', state: report.state) if report)])

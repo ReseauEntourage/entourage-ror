@@ -8,7 +8,8 @@ module Supervision
   # installed, old version) says so on its own line and does not break the others.
   #
   # The counters of pg_stat_* are cumulative since the last statistics reset (shown on the
-  # page), they are not a measure of the last hours. The text of the queries is masked
+  # page), they are not a measure of the last hours. Their raw values are kept in the result
+  # (measures): Supervision::History turns them into what happened during each day. The text of the queries is masked
   # (literals replaced by ?) before being displayed: pg_stat_statements already
   # normalizes it, pg_stat_activity does not.
   class DatabaseDashboard
@@ -33,7 +34,9 @@ module Supervision
     QUERY_LENGTH = 300
 
     Check = Struct.new(:key, :title, :state, :summary, :columns, :rows, :hint, keyword_init: true)
-    Result = Struct.new(:state, :checks, :slow_queries, :database, keyword_init: true)
+    # measures: raw numbers for Supervision::History (counters cumulative since stats_reset), those
+    # of a check that failed are missing
+    Result = Struct.new(:state, :checks, :slow_queries, :database, :measures, keyword_init: true)
 
     RANK = { unknown: 0, ok: 1, warning: 2, error: 3 }.freeze
 
@@ -47,6 +50,8 @@ module Supervision
     end
 
     def call
+      @measures = {}
+
       Guard.call do
         checks = [
           connections, cache_hit, long_running_queries, idle_in_transaction, blocking, sequences,
@@ -57,7 +62,8 @@ module Supervision
           state: checks.map(&:state).max_by { |state| RANK.fetch(state) },
           checks: checks,
           slow_queries: slow_queries,
-          database: database
+          database: database,
+          measures: @measures.merge(size_bytes: database['size_bytes'], stats_reset: database['stats_reset']).compact
         )
       end
     end
@@ -106,6 +112,7 @@ module Supervision
         SQL
         used = lines.sum { |line| line['count'] }
         max = value('SHOW max_connections').to_i
+        @measures[:connections] = used
 
         [level(used.to_f / max, CONNECTIONS_WARNING, CONNECTIONS_ERROR), "#{used} connexions sur #{max} autorisées (#{(used * 100.0 / max).round} %).", lines]
       end
@@ -114,8 +121,15 @@ module Supervision
     # share of the reads served from memory, since the last reset
     def cache_hit
       check(:cache_hit, 'Cache (lectures servies depuis la mémoire)', columns: [[:name, 'Type'], [:rate, 'Taux']]) do
-        table = value('SELECT sum(heap_blks_hit)::float / nullif(sum(heap_blks_hit + heap_blks_read), 0) FROM pg_statio_user_tables')
-        index = value('SELECT sum(idx_blks_hit)::float / nullif(sum(idx_blks_hit + idx_blks_read), 0) FROM pg_statio_user_indexes')
+        blocks = rows(<<~SQL).first
+          SELECT (SELECT sum(heap_blks_hit) FROM pg_statio_user_tables) AS table_hit,
+                 (SELECT sum(heap_blks_read) FROM pg_statio_user_tables) AS table_read,
+                 (SELECT sum(idx_blks_hit) FROM pg_statio_user_indexes) AS index_hit,
+                 (SELECT sum(idx_blks_read) FROM pg_statio_user_indexes) AS index_read
+        SQL
+        blocks.each { |name, count| @measures[:"#{name}_blocks"] = count.to_f if count }
+        table = hit_ratio(blocks['table_hit'], blocks['table_read'])
+        index = hit_ratio(blocks['index_hit'], blocks['index_read'])
         rates = { 'Tables' => table, 'Index' => index }.compact
 
         next [:unknown, 'Pas encore de statistiques.', []] if rates.empty?
@@ -125,6 +139,11 @@ module Supervision
          "Tables #{percent(table)}, index #{percent(index)} (objectif : 99 % ou plus).",
          rates.map { |name, rate| { 'name' => name, 'rate' => percent(rate) } }]
       end
+    end
+
+    def hit_ratio(hit, read)
+      total = hit.to_f + read.to_f
+      total.zero? ? nil : hit.to_f / total
     end
 
     def percent(ratio)
@@ -200,6 +219,7 @@ module Supervision
       check(:transaction_ids, 'Âge des transactions (risque de bouclage)', columns: [[:age, 'Âge max'], [:limit, 'Limite']],
             hint: "Le nettoyage automatique (autovacuum) doit le garder bien en dessous de 2 milliards : au-delà, la base se bloque en écriture.") do
         age = value('SELECT age(datfrozenxid) FROM pg_database WHERE datname = current_database()').to_i
+        @measures[:xid_age] = age
 
         [age >= XID_ERROR ? :error : (age >= XID_WARNING ? :warning : :ok), "Âge de #{age.to_s.reverse.scan(/\d{1,3}/).join(' ').reverse} transactions sur 2 milliards.", [{ 'age' => age, 'limit' => 2_000_000_000 }]]
       end
@@ -276,6 +296,7 @@ module Supervision
           SELECT xact_commit, xact_rollback, deadlocks, temp_files, temp_bytes, conflicts
           FROM pg_stat_database WHERE datname = current_database()
         SQL
+        @measures.merge!(row.slice('xact_commit', 'deadlocks', 'temp_files').transform_keys(&:to_sym).transform_values(&:to_i))
 
         lines = [
           ['Transactions validées', row['xact_commit']],

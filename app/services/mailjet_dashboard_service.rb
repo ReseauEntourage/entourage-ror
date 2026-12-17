@@ -102,7 +102,10 @@ class MailjetDashboardService
     snapshot = refresh ? nil : read_snapshot
     return snapshot if snapshot && snapshot.fetched_at > CACHE_TTL.ago
 
-    new.call.tap { |result| write_snapshot(result) }
+    new.call.tap do |result|
+      write_snapshot(result)
+      Supervision::History.record(:emails, result)
+    end
   end
 
   def self.read_snapshot

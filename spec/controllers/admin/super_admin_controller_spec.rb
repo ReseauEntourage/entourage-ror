@@ -25,7 +25,7 @@ describe Admin::SuperAdminController do
 
         expect(response).to have_http_status(:ok)
         expect(assigns(:rows).map(&:name)).to eq ['welcome']
-        expect(response.body).to include('Refusés')
+        expect(response.body).to include('Refusés', 'Évolution jour par jour')
       end
 
       it 'renders the campaigns with their last failure' do

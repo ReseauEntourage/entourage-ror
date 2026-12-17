@@ -24,4 +24,6 @@
       de la référence, si celle-ci dépasse <%= Supervision::ActivityDashboard::MIN_REFERENCE %>. Jours en heure de Paris.
     </p>
   <% end %>
+
+  <%= render 'admin/supervision/history', history: @history %>
 </div></div></div>

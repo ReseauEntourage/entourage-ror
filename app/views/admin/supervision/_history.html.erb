@@ -1,0 +1,22 @@
+<%# The evolution of the indicators of a page (Supervision::History), by day or by hour (?historique=heure).
+    Locals: history (nil: unreadable); on the history tab, key, title and path (the page of the source). %>
+<% title = local_assigns[:title] %>
+<% anchor = title ? "historique-#{local_assigns[:key]}" : 'historique' %>
+<div id="<%= anchor %>">
+  <div style="display: flex; align-items: center; gap: 16px">
+    <h3><%= title ? link_to(title, local_assigns[:path]) : "Évolution #{history&.hourly? ? 'heure par heure' : 'jour par jour'}" %></h3>
+    <% if history && Supervision::History.hourly?(history.source) %>
+      <ul class="nav nav-pills" style="margin-top: 10px">
+        <li class="<%= :active unless history.hourly? %>"><%= link_to 'Par jour', sv_history_path(nil, anchor) %></li>
+        <li class="<%= :active if history.hourly? %>"><%= link_to 'Par heure', sv_history_path('heure', anchor) %></li>
+      </ul>
+    <% end %>
+  </div>
+  <% if history.nil? %>
+    <div class="alert alert-warning">L'historique n'a pas pu être lu.</div>
+  <% elsif history.empty? %>
+    <p class="text-muted">Pas encore de mesure : la première est enregistrée au prochain calcul de l'analyse.</p>
+  <% else %>
+    <%= render history.hourly? ? 'admin/supervision/history_hours' : 'admin/supervision/history_days', history: history %>
+  <% end %>
+</div>
