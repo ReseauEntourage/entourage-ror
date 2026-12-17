@@ -14,6 +14,29 @@ describe TranslationServices::GoogleClient do
     expect(WebMock).not_to have_requested(:post, /key=/)
   end
 
+  it 'instruments the characters sent, never the text' do
+    stub_request(:post, url).to_return(body: { data: { translations: [{ translatedText: 'Hello' }] } }.to_json)
+    events = []
+    subscription = ActiveSupport::Notifications.subscribe(described_class::INSTRUMENTATION) { |event| events << event.payload }
+
+    client.translate('Bonjour', source: :fr, target: :en)
+
+    expect(events).to eq [{ characters: 7, target: 'en' }]
+  ensure
+    ActiveSupport::Notifications.unsubscribe(subscription)
+  end
+
+  it 'instruments a failed request with its error: it is not billed' do
+    stub_request(:post, url).to_return(status: 429, body: { error: { status: 'RESOURCE_EXHAUSTED' } }.to_json)
+    events = []
+    subscription = ActiveSupport::Notifications.subscribe(described_class::INSTRUMENTATION) { |event| events << event.payload }
+
+    expect { client.translate('Bonjour', source: :fr, target: :en) }.to raise_error(described_class::RequestFailed)
+    expect(events.first).to include(characters: 7, exception: [described_class::RequestFailed.name, a_string_including('429')])
+  ensure
+    ActiveSupport::Notifications.unsubscribe(subscription)
+  end
+
   it 'raises without key' do
     expect { described_class.new(api_key: nil).translate('Foo', source: :fr, target: :en) }.to raise_error(described_class::Error, /GOOGLE_TRANSLATE_API_KEY/)
   end

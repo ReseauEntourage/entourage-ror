@@ -57,3 +57,26 @@ quand elle diffère, diffusions comptées une fois par langue.
 
 La supervision ne juge pas les conversations privées (ni « manquantes », ni « partielles ») : elles n'ont le plus souvent aucune traduction, ou
 une seule langue.
+
+## Rattraper l'historique
+
+Pendant les mois où le scraping de `translate.google.com` échouait, les textes ont été enregistrés sans traduction. Trois commandes les
+rattrapent, selon les règles actuelles (`TranslationServices::Backlog` : une traduction manque quand la ligne n'existe pas ou que le champ est vide
+dans une langue cible) :
+
+| Commande | Rôle |
+|---|---|
+| `rake translations:backfill_estimate MONTHS=4` | **évaluation**, lecture seule, agrégats : par mois, les textes, ceux qui manquent une traduction, les caractères à envoyer, puis le coût du rattrapage des N derniers mois |
+| `rake translations:backfill FROM=2026-12-01` | **à blanc** : par mois et par source, ce qui serait envoyé, et jusqu'où va le plafond. N'envoie et n'écrit rien |
+| `rake translations:backfill FROM=2026-12-01 DRY_RUN=false MAX_CHARS=1200000` | **rattrapage** : traduit les plus récents d'abord, sur `THREADS=4` fils, jusqu'à `MAX_CHARS` caractères envoyés (1 000 000 par défaut, ~20 USD) |
+
+- **Aucune notification.** Créer la ligne `Translation` d'un ancien message ou d'une ancienne action déclencherait sa notification (voir plus
+  haut). Le rattrapage coupe `PushNotificationTriggerObserver` pour `Translation`, dans son propre process et le temps qu'il tourne, et ne le
+  rétablit qu'une fois toutes les traductions en cours terminées. Les textes de moins d'un jour sont laissés à `TranslatorJob` (`TO` ne peut pas
+  être plus récent). Il ne passe jamais par Sidekiq : les workers notifieraient.
+- **Relançable** : ce qui est traduit n'est pas renvoyé. Il s'arrête de lui-même au plafond, sur une erreur de l'API qui dure (quota du jour,
+  clé refusée) après quelques essais, et sur Ctrl-C ou SIGTERM ; ce qui a été traduit est gardé.
+- **Quota.** Le rattrapage consomme le quota quotidien de la console Google Cloud : laisser de la place au trafic du jour (de l'ordre de
+  200 000 caractères), sinon les traductions courantes échouent jusqu'au lendemain (les notifications partent quand même, avec le texte original).
+- Les caractères comptés sont ceux réellement facturés : `TranslationServices::GoogleClient` publie chaque requête
+  (`translate.cloud_translation`, nombre de caractères et langue cible, jamais le texte), et seules les requêtes réussies sont comptées.
