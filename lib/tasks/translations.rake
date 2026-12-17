@@ -50,4 +50,33 @@ namespace :translations do
       puts format('  %3d mois : %14s car. %10.2f USD', months, number.(total[:billed]), total[:cost])
     end
   end
+
+  # rake translations:backfill FROM=2026-12-01                                  (à blanc)
+  # rake translations:backfill FROM=2026-12-01 DRY_RUN=false MAX_CHARS=1200000  (traduit)
+  desc 'Translate the history that has no translation, the most recent first, without notifying it. DRY RUN unless DRY_RUN=false. ' \
+       'FROM=2026-12-01 (required), TO= (at most 1 day ago, the default), MAX_CHARS=1000000 (characters sent), THREADS=4'
+  task backfill: :environment do
+    parse = lambda do |name|
+      Time.zone.parse(ENV[name].to_s) or abort("#{name}=AAAA-MM-JJ invalide : #{ENV[name].inspect}")
+    rescue ArgumentError
+      abort("#{name}=AAAA-MM-JJ invalide : #{ENV[name].inspect}")
+    end
+
+    abort('FROM=AAAA-MM-JJ est obligatoire, ex. : rake translations:backfill FROM=2026-12-01') if ENV['FROM'].blank?
+
+    backfill = TranslationServices::Backfill.new(
+      from: parse.('FROM'),
+      to: (parse.('TO') if ENV['TO'].present?),
+      max_characters: Integer(ENV.fetch('MAX_CHARS', TranslationServices::Backfill::DEFAULT_MAX_CHARACTERS)),
+      threads: Integer(ENV.fetch('THREADS', TranslationServices::Backfill::DEFAULT_THREADS))
+    )
+
+    if ENV['DRY_RUN'] == 'false'
+      # the translations run in threads: everything is loaded before they start
+      Rails.application.eager_load!
+      backfill.call
+    else
+      backfill.dry_run
+    end
+  end
 end
