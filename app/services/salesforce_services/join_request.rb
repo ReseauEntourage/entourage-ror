@@ -61,11 +61,14 @@ module SalesforceServices
 
     # The outing's Campaign, found by OutingId__c. An outing never synchronized gets one. An outing
     # already linked (salesforce_id) to a Campaign without OutingId__c uses it; when that Campaign
-    # no longer exists, the CRM deleted it: it is not created again.
+    # no longer exists, the CRM deleted it: it is not created again, and the registration is
+    # reported on the supervision page (CampaignDeleted).
     def find_or_initialize_campaign_id
       return campaign_id if campaign_id
       return campaign_id! unless outing.salesforce_id.present?
-      return unless linked = linked_campaign
+
+      linked = linked_campaign
+      raise CampaignDeleted.new(campaign_id: outing.salesforce_id, outing_id: outing.id) unless linked
 
       # the Campaign of another outing: a copy kept the salesforce_id of its original
       return campaign_id! if linked["OutingId__c"].present? && linked["OutingId__c"].to_i != outing.id

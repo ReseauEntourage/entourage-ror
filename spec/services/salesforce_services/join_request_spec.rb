@@ -137,11 +137,13 @@ describe SalesforceServices::JoinRequest do
       let(:linked_campaign) { nil }
       let(:linked_salesforce_id) { "deleted-campaign-id" }
 
-      it { expect(subject).to be_nil }
+      it "reports it" do
+        expect { subject }.to raise_error(SalesforceServices::CampaignDeleted, /Campaign deleted-campaign-id supprimée.*événement #{outing.id}\./)
+      end
 
       it "does not create it again" do
         expect_any_instance_of(SalesforceServices::Outing).not_to receive(:upsert)
-        subject
+        expect { subject }.to raise_error(SalesforceServices::CampaignDeleted)
       end
     end
 

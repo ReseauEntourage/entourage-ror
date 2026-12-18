@@ -1,6 +1,6 @@
 <div class="container"><div class="row"><div>
   <%= render 'admin/supervision/nav' %>
-  <%= sv_header 'Salesforce : données non synchronisées', @report, intro: "Source : table salesforce_sync_failures, alimentée par SalesforceJob (qui ne réessaie jamais). Une ligne disparaît dès que l'enregistrement est de nouveau synchronisé avec succès. Seuls les échecs survenus depuis la mise en service de cette page sont connus." %>
+  <%= sv_header 'Salesforce : données non synchronisées', @report, intro: "Source : table salesforce_sync_failures, alimentée par SalesforceJob (qui ne réessaie jamais) : les échecs, et les inscriptions volontairement non envoyées parce que leur Campaign a été supprimée dans Salesforce (CampaignDeleted). Une ligne disparaît dès que l'enregistrement est de nouveau synchronisé avec succès. Seuls les échecs survenus depuis la mise en service de cette page sont connus." %>
 
   <%= render 'admin/supervision/snapshot' %>
 
