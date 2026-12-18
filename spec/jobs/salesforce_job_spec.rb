@@ -28,6 +28,29 @@ describe SalesforceJob do
     )
   end
 
+  context 'when nothing is sent on purpose (Campaign deleted in Salesforce)' do
+    before do
+      allow(salesforce).to receive(:upsert).and_raise(
+        SalesforceServices::CampaignDeleted.new(campaign_id: '701AB00000Xyz12AAA', outing_id: 123)
+      )
+    end
+
+    it 'does not fail' do
+      expect { described_class.new.perform('User', user.id, 'upsert') }.not_to raise_error
+    end
+
+    it 'records it for the supervision page, one cause for every outing' do
+      described_class.new.perform('User', user.id, 'upsert')
+
+      expect(SalesforceSyncFailure.last).to have_attributes(
+        record_type: 'User', record_id: user.id, verb: 'upsert', error_class: 'SalesforceServices::CampaignDeleted'
+      )
+      expect(SalesforceSyncFailure.last.reason).to eq(
+        "Campaign … supprimée dans Salesforce : l'inscription n'est pas envoyée. Pour la recréer, vider le salesforce_id de l'événement #."
+      )
+    end
+  end
+
   it 'counts the failures of the same record' do
     allow(salesforce).to receive(:update).and_raise(StandardError, 'boom')
 

@@ -18,6 +18,10 @@ class SalesforceJob
     SalesforceSyncFailure.resolve(class_name, id)
   rescue ActiveRecord::RecordNotFound
     raise # nothing left to synchronize, nothing to report
+  rescue SalesforceServices::SyncSkipped => e
+    # nothing sent on purpose (a Campaign deleted in Salesforce...): shown on the supervision page,
+    # but the job did what it had to
+    SalesforceSyncFailure.record!(class_name, id, verb, e)
   rescue StandardError => e
     # the job never retries: keep what failed and why, for the supervision page
     SalesforceSyncFailure.record!(class_name, id, verb, e)
