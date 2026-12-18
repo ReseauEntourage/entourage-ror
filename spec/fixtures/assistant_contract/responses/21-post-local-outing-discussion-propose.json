@@ -1,8 +1,0 @@
-{
-  "status": 200,
-  "headers": {},
-  "body": {
-    "registered": true,
-    "attended": false
-  }
-}
