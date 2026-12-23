@@ -12,7 +12,11 @@ describe 'onboarding_sequence:send_emails' do
   # the task runs once a day, at or after 8:30
   let(:now) { Time.zone.now.change(hour: 9, min: 0) }
 
-  around { |example| Timecop.freeze(now) { example.run } }
+  # a before hook, not an around one: the global `before { Timecop.return }` of
+  # spec_helper runs inside an around hook and would cancel the freeze, so the
+  # examples would run at the real time and fail before 8:30
+  before { Timecop.freeze(now) }
+  after { Timecop.return }
 
   let!(:welcome_video) { create :resource, tag: :welcome }
   let!(:user) { create :offer_help_user, created_at: 5.days.ago, first_sign_in_at: 5.days.ago }
