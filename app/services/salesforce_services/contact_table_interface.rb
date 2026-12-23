@@ -25,6 +25,32 @@ module SalesforceServices
       default: "ENT User de l'app",
     }
 
+    RESEAU = 'Entourage'
+
+    # Casquettes_r_les__c and Reseaux__c are multi-picklists shared with other systems
+    # (iRaiser donations, Entourage Pro...): LOCAL only manages its own values and keeps the others.
+    class << self
+      # keeps every casquette LOCAL does not own, and sets the current LOCAL casquette once
+      def merge_casquettes current_value, local_casquette
+        values = parse_multipicklist(current_value) - CASQUETTES_MAPPING.values
+
+        join_multipicklist(values + [local_casquette])
+      end
+
+      # keeps every network and adds the LOCAL one when missing
+      def merge_reseaux current_value
+        join_multipicklist(parse_multipicklist(current_value) + [RESEAU])
+      end
+
+      def parse_multipicklist value
+        value.to_s.split(';').map(&:strip).reject(&:blank?)
+      end
+
+      def join_multipicklist values
+        values.compact.uniq.join(';')
+      end
+    end
+
     GENDER_MAPPING = {
       female: "Femme",
       male: "Homme",
@@ -122,7 +148,7 @@ module SalesforceServices
       end
 
       def reseau
-        'Entourage'
+        RESEAU
       end
 
       def casquette
